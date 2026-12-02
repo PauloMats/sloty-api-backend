@@ -85,6 +85,13 @@ export class LogoutDto {
   refreshToken!: string;
 }
 
+export class GoogleExchangeDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(200)
+  code!: string;
+}
+
 export class AuthTokensDto {
   @ApiProperty()
   accessToken!: string;

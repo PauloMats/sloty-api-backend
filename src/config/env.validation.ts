@@ -90,6 +90,14 @@ class EnvironmentVariables {
   @IsOptional()
   STRIPE_PRICE_ID_PRO?: string;
 
+  @IsString()
+  @IsOptional()
+  GOOGLE_CLIENT_ID?: string;
+
+  @IsString()
+  @IsOptional()
+  GOOGLE_CLIENT_SECRET?: string;
+
   @IsBooleanString()
   SWAGGER_ENABLED!: string;
 }

@@ -131,7 +131,9 @@ export class AuthService {
       });
     }
 
-    const validPassword = await argon2.verify(user.passwordHash, dto.password);
+    const validPassword = user.passwordHash
+      ? await argon2.verify(user.passwordHash, dto.password)
+      : false;
     if (!validPassword) {
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
@@ -222,6 +224,19 @@ export class AuthService {
     });
 
     return this.sanitizeUser(currentUser);
+  }
+
+  /** Usado pelo login com Google; o fluxo de senha continua como era. */
+  async startSession(user: Prisma.UserGetPayload<Record<string, never>>) {
+    if (!user.isActive) {
+      throw new UnauthorizedException({
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Account is inactive.',
+      });
+    }
+
+    const tokens = await this.createSession(user.id, user.email, user.role);
+    return { user: this.sanitizeUser(user), tokens };
   }
 
   private async createSession(userId: string, email: string, role: UserRole) {

@@ -5,11 +5,18 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAccessStrategy } from './jwt-access.strategy';
 import { BusinessesModule } from '../businesses/businesses.module';
+import { QueueModule } from '../queue/queue.module';
+import { GoogleAuthService } from './google-auth.service';
 
 @Module({
-  imports: [JwtModule.register({}), PassportModule, BusinessesModule],
+  imports: [
+    JwtModule.register({}),
+    PassportModule,
+    BusinessesModule,
+    QueueModule,
+  ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAccessStrategy],
+  providers: [AuthService, GoogleAuthService, JwtAccessStrategy],
   exports: [AuthService],
 })
 export class AuthModule {}
