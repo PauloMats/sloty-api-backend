@@ -7,6 +7,7 @@ import { JwtAccessStrategy } from './jwt-access.strategy';
 import { BusinessesModule } from '../businesses/businesses.module';
 import { QueueModule } from '../queue/queue.module';
 import { GoogleAuthService } from './google-auth.service';
+import { PasswordResetService } from './password-reset.service';
 
 @Module({
   imports: [
@@ -16,7 +17,12 @@ import { GoogleAuthService } from './google-auth.service';
     QueueModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, GoogleAuthService, JwtAccessStrategy],
+  providers: [
+    AuthService,
+    GoogleAuthService,
+    PasswordResetService,
+    JwtAccessStrategy,
+  ],
   exports: [AuthService],
 })
 export class AuthModule {}

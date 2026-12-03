@@ -2,6 +2,7 @@ import request from 'supertest';
 import { AuthController } from '../src/auth/auth.controller';
 import { AuthService } from '../src/auth/auth.service';
 import { GoogleAuthService } from '../src/auth/google-auth.service';
+import { PasswordResetService } from '../src/auth/password-reset.service';
 import { createTestApp } from './test-app.factory';
 
 describe('AuthController (e2e)', () => {
@@ -27,6 +28,7 @@ describe('AuthController (e2e)', () => {
           useValue: authService,
         },
         { provide: GoogleAuthService, useValue: {} },
+        { provide: PasswordResetService, useValue: {} },
       ],
     });
 

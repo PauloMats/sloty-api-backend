@@ -42,6 +42,30 @@ export class RegisterClientDto {
   phone?: string;
 }
 
+export class ForgotPasswordDto {
+  @ApiProperty({ example: 'ana@example.com' })
+  @Transform(({ value }: { value: unknown }) => normalizeEmail(value))
+  @IsEmail()
+  email!: string;
+}
+
+export class ResetPasswordDto extends ForgotPasswordDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'code must have 6 digits.' })
+  code!: string;
+
+  @ApiProperty({ example: 'StrongPass123!' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(128)
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/, {
+    message:
+      'password must include uppercase, lowercase, number, and special character.',
+  })
+  password!: string;
+}
+
 export class RegisterBusinessDto extends RegisterClientDto {
   @ApiProperty({
     type: CreateBusinessDto,

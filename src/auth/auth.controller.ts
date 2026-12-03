@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Post,
   Query,
   Redirect,
@@ -14,13 +15,16 @@ import { Public } from '../common/decorators/public.decorator';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { AuthService } from './auth.service';
 import { GoogleAuthService } from './google-auth.service';
+import { PasswordResetService } from './password-reset.service';
 import {
+  ForgotPasswordDto,
   GoogleExchangeDto,
   LoginDto,
   LogoutDto,
   RefreshTokenDto,
   RegisterBusinessDto,
   RegisterClientDto,
+  ResetPasswordDto,
 } from './dto/auth.dto';
 
 @ApiTags('Auth')
@@ -29,6 +33,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly googleAuthService: GoogleAuthService,
+    private readonly passwordResetService: PasswordResetService,
   ) {}
 
   @Public()
@@ -95,6 +100,24 @@ export class AuthController {
   @ApiOperation({ summary: 'Trade the one-time code for a session' })
   googleExchange(@Body() dto: GoogleExchangeDto) {
     return this.googleAuthService.exchangeOneTimeCode(dto.code);
+  }
+
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Email a password reset code' })
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.passwordResetService.requestCode(dto.email);
+  }
+
+  @Public()
+  @Post('password/reset')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Set a new password with the emailed code' })
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.passwordResetService.reset(dto.email, dto.code, dto.password);
   }
 
   @Public()
