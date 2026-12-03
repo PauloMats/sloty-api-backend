@@ -1,13 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
 import {
+  IsDefined,
   IsEmail,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { CreateBusinessDto } from '../../businesses/dto/business.dto';
 
@@ -80,6 +83,11 @@ export class RegisterBusinessDto extends RegisterClientDto {
       country: 'BR',
     },
   })
+  // Sem estes decoradores o ValidationPipe recusa o campo inteiro.
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CreateBusinessDto)
   business!: CreateBusinessDto;
 }
 

@@ -51,4 +51,32 @@ describe('AuthController (e2e)', () => {
 
     await app.close();
   });
+
+  it('accepts the nested business when registering a professional', async () => {
+    const authService = { registerBusiness: jest.fn().mockResolvedValue({}) };
+    const app = await createTestApp({
+      controllers: [AuthController],
+      providers: [
+        { provide: AuthService, useValue: authService },
+        { provide: GoogleAuthService, useValue: {} },
+        { provide: PasswordResetService, useValue: {} },
+      ],
+    });
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/register/business')
+      .send({
+        name: 'João Silva',
+        email: 'joao@example.com',
+        password: 'StrongPass123!',
+        business: {
+          name: 'João Reparos',
+          slug: 'joao-reparos',
+          timezone: 'America/Fortaleza',
+        },
+      })
+      .expect(201);
+
+    await app.close();
+  });
 });
