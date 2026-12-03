@@ -48,6 +48,9 @@ const PUBLIC_BUSINESS_SELECT = {
   state: true,
   zipCode: true,
   country: true,
+  // O ponto é marcado pelo próprio profissional para aparecer no mapa.
+  latitude: true,
+  longitude: true,
   timezone: true,
   status: true,
   categoryRef: true,
@@ -128,32 +131,22 @@ export class BusinessesService {
         : {}),
     };
     const businesses = await this.prisma.business.findMany({
-      where: {
-        ...where,
-      },
-      select: {
-        ...PUBLIC_BUSINESS_SELECT,
-        latitude: true,
-        longitude: true,
-      },
+      where,
+      select: PUBLIC_BUSINESS_SELECT,
       orderBy: {
         createdAt: 'desc',
       },
       take: query.limit ?? 50,
     });
 
-    const sanitizedBusinesses = businesses.map((business) => {
-      const { latitude, longitude, ...publicBusiness } = business;
-      return { publicBusiness, latitude, longitude };
-    });
-
     if (query.lat === undefined || query.lng === undefined) {
-      return sanitizedBusinesses.map(({ publicBusiness }) => publicBusiness);
+      return businesses;
     }
 
     const radiusKm = query.radiusKm ?? 25;
-    return sanitizedBusinesses
-      .map(({ publicBusiness, latitude, longitude }) => {
+    return businesses
+      .map((publicBusiness) => {
+        const { latitude, longitude } = publicBusiness;
         if (latitude === null || longitude === null) {
           return { ...publicBusiness, distanceKm: null };
         }
@@ -189,7 +182,13 @@ export class BusinessesService {
   getPublicById(businessId: string) {
     return this.prisma.business.findFirstOrThrow({
       where: { id: businessId, status: BusinessStatus.ACTIVE },
-      select: PUBLIC_BUSINESS_SELECT,
+      select: {
+        ...PUBLIC_BUSINESS_SELECT,
+        weeklyAvailability: {
+          where: { isActive: true },
+          select: { dayOfWeek: true, startTime: true, endTime: true, isActive: true },
+        },
+      },
     });
   }
 
