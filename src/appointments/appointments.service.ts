@@ -127,7 +127,8 @@ export class AppointmentsService {
       const lockDate = DateTime.fromISO(dto.startAt, {
         zone: 'utc',
       }).toISODate();
-      await tx.$queryRaw(
+      // executeRaw: a função devolve void, que o queryRaw não consegue ler.
+      await tx.$executeRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`${dto.businessId}:${lockDate}`}))`,
       );
 

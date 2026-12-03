@@ -110,7 +110,7 @@ describe('AppointmentsService', () => {
         upsert: jest.fn(),
         update: jest.fn(),
       },
-      $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
       appointment: {
         create: jest.fn().mockResolvedValue(createdAppointment),
         findUniqueOrThrow: jest.fn().mockResolvedValue(createdAppointment),
