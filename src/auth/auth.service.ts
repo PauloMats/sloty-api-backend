@@ -10,6 +10,7 @@ import { Prisma, UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  ChangePasswordDto,
   LoginDto,
   LogoutDto,
   RefreshTokenDto,
@@ -181,15 +182,67 @@ export class AuthService {
       });
     }
 
-    await this.prisma.refreshToken.update({
-      where: { id: storedToken.id },
+    // A condição em revokedAt impede que o mesmo token renove duas vezes.
+    const { count } = await this.prisma.refreshToken.updateMany({
+      where: { id: storedToken.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    if (count !== 1) {
+      throw new UnauthorizedException({
+        code: 'REFRESH_TOKEN_INVALID',
+        message: 'Refresh token is invalid.',
+      });
+    }
 
     const tokens = await this.createSession(user.id, user.email, user.role);
     return {
       user: this.sanitizeUser(user),
       tokens,
+    };
+  }
+
+  /** Encerra as outras sessões e devolve uma nova para quem trocou a senha. */
+  async changePassword(user: AuthenticatedUser, dto: ChangePasswordDto) {
+    const current = await this.prisma.user.findUniqueOrThrow({
+      where: { id: user.sub },
+    });
+
+    if (!current.isActive) {
+      throw new UnauthorizedException({
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Account is inactive.',
+      });
+    }
+
+    if (!current.passwordHash) {
+      throw new ConflictException({
+        code: 'PASSWORD_NOT_SET',
+        message: 'This account has no password yet.',
+      });
+    }
+
+    // 400, e não 401: a sessão continua válida, só a senha digitada está errada.
+    if (!(await argon2.verify(current.passwordHash, dto.currentPassword))) {
+      throw new BadRequestException({
+        code: 'INVALID_CURRENT_PASSWORD',
+        message: 'Current password is incorrect.',
+      });
+    }
+
+    const passwordHash = await argon2.hash(dto.password);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: current.id },
+        data: { passwordHash },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId: current.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    return {
+      tokens: await this.createSession(current.id, current.email, current.role),
     };
   }
 

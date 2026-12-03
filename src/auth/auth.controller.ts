@@ -17,6 +17,7 @@ import { AuthService } from './auth.service';
 import { GoogleAuthService } from './google-auth.service';
 import { PasswordResetService } from './password-reset.service';
 import {
+  ChangePasswordDto,
   ForgotPasswordDto,
   GoogleExchangeDto,
   LoginDto,
@@ -118,6 +119,18 @@ export class AuthController {
   @ApiOperation({ summary: 'Set a new password with the emailed code' })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.passwordResetService.reset(dto.email, dto.code, dto.password);
+  }
+
+  @Post('password/change')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Change the password of the signed-in account' })
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(user, dto);
   }
 
   @Public()

@@ -269,11 +269,32 @@ export class UsersService {
   }
 
   async deleteAddress(userId: string, addressId: string) {
-    const deleted = await this.prisma.userAddress.deleteMany({
-      where: { id: addressId, userId },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.userAddress.deleteMany({
+        where: { id: addressId, userId },
+      });
 
-    return { success: deleted.count > 0 };
+      // Sem principal, outro endereço assume: a busca por perto depende dele.
+      if (
+        deleted.count > 0 &&
+        !(await tx.userAddress.findFirst({
+          where: { userId, isDefault: true },
+        }))
+      ) {
+        const next = await tx.userAddress.findFirst({
+          where: { userId },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (next) {
+          await tx.userAddress.update({
+            where: { id: next.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+
+      return { success: deleted.count > 0 };
+    });
   }
 
   getNotificationPreferences(userId: string) {
