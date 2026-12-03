@@ -101,6 +101,28 @@ export class BusinessesService {
     });
   }
 
+  /** Acrescenta nota média e quantidade de avaliações. */
+  private async withRatings<T extends { id: string }>(businesses: T[]) {
+    if (businesses.length === 0) {
+      return [];
+    }
+    const groups = await this.prisma.review.groupBy({
+      by: ['businessId'],
+      where: { businessId: { in: businesses.map((item) => item.id) } },
+      _avg: { rating: true },
+      _count: { _all: true },
+    });
+
+    return businesses.map((business) => {
+      const group = groups.find((item) => item.businessId === business.id);
+      return {
+        ...business,
+        ratingAverage: group?._avg.rating ?? 0,
+        ratingCount: group?._count._all ?? 0,
+      };
+    });
+  }
+
   async list(query: ListBusinessesQueryDto = {}) {
     const where: Prisma.BusinessWhereInput = {
       status: BusinessStatus.ACTIVE,
@@ -130,7 +152,7 @@ export class BusinessesService {
           }
         : {}),
     };
-    const businesses = await this.prisma.business.findMany({
+    const found = await this.prisma.business.findMany({
       where,
       select: PUBLIC_BUSINESS_SELECT,
       orderBy: {
@@ -138,6 +160,7 @@ export class BusinessesService {
       },
       take: query.limit ?? 50,
     });
+    const businesses = await this.withRatings(found);
 
     if (query.lat === undefined || query.lng === undefined) {
       return businesses;
@@ -172,15 +195,16 @@ export class BusinessesService {
       );
   }
 
-  getById(businessId: string) {
-    return this.prisma.business.findFirstOrThrow({
+  async getById(businessId: string) {
+    const business = await this.prisma.business.findFirstOrThrow({
       where: { id: businessId, status: BusinessStatus.ACTIVE },
       select: PUBLIC_BUSINESS_SELECT,
     });
+    return (await this.withRatings([business]))[0];
   }
 
-  getPublicById(businessId: string) {
-    return this.prisma.business.findFirstOrThrow({
+  async getPublicById(businessId: string) {
+    const business = await this.prisma.business.findFirstOrThrow({
       where: { id: businessId, status: BusinessStatus.ACTIVE },
       select: {
         ...PUBLIC_BUSINESS_SELECT,
@@ -190,6 +214,7 @@ export class BusinessesService {
         },
       },
     });
+    return (await this.withRatings([business]))[0];
   }
 
   async assertCanManageBusiness(user: AuthenticatedUser, businessId: string) {

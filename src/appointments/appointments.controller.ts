@@ -16,6 +16,7 @@ import {
   AppointmentRangeQueryDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
+  RescheduleAppointmentDto,
 } from './dto/appointment.dto';
 
 @ApiTags('Appointments')
@@ -53,6 +54,16 @@ export class AppointmentsController {
     @Body() dto: CancelAppointmentDto,
   ) {
     return this.appointmentsService.cancel(user, appointmentId, dto);
+  }
+
+  @Patch('appointments/:appointmentId/reschedule')
+  @ApiBearerAuth()
+  reschedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+    @Body() dto: RescheduleAppointmentDto,
+  ) {
+    return this.appointmentsService.reschedule(user, appointmentId, dto);
   }
 
   @Patch('appointments/:appointmentId/confirm')

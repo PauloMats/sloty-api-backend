@@ -73,6 +73,7 @@ enum FulfillmentType {
 }
 
 enum AppointmentEventType {
+  RESCHEDULED
   CREATED
   CONFIRMED
   CANCELLED
@@ -137,6 +138,8 @@ model User {
   notificationPreference UserNotificationPreference?
   emailLogs              EmailLog[]
   addresses              UserAddress[]
+  reviews                Review[]
+  favorites              Favorite[]
 }
 
 model UserNotificationPreference {
@@ -248,6 +251,9 @@ model Business {
   @@index([categoryId])
   @@index([city])
   @@index([latitude, longitude])
+  reviews             Review[]
+  favorites           Favorite[]
+  targetedRequests    ServiceRequest[]
 }
 
 model ServiceRequest {
@@ -279,6 +285,11 @@ model ServiceRequest {
   @@index([categoryId])
   @@index([city, status])
   @@index([status, createdAt])
+  targetBusinessId   String?
+  addressLine        String?
+  preferredDate      String?
+  preferredWindow    String?
+  targetBusiness     Business?                @relation(fields: [targetBusinessId], references: [id], onDelete: SetNull)
 }
 
 model ServiceRequestProposal {
@@ -365,6 +376,7 @@ model Service {
   appointments        Appointment[]
 
   @@index([businessId])
+  quoteOnly           Boolean       @default(false)
 }
 
 model MenuItem {
@@ -482,6 +494,7 @@ model Appointment {
   @@index([businessId, startAt])
   @@index([clientId, startAt])
   @@index([status])
+  review             Review?
 }
 
 model AppointmentEvent {
@@ -596,4 +609,30 @@ model IdempotencyKey {
   createdAt    DateTime @default(now())
 
   @@unique([scope, key])
+}
+
+model Review {
+  id            String      @id @default(cuid())
+  appointmentId String      @unique
+  businessId    String
+  clientId      String
+  rating        Int
+  comment       String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  business      Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  client        User        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+}
+
+model Favorite {
+  userId     String
+  businessId String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([userId, businessId])
 }

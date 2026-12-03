@@ -5,6 +5,7 @@ import { EmailsService } from '../emails/emails.service';
 interface ReminderJobPayload {
   appointmentId: string;
   template: 'appointment-reminder-24h' | 'appointment-reminder-2h';
+  startAt: string;
 }
 
 @Processor('reminders')
@@ -18,6 +19,7 @@ export class RemindersProcessor extends WorkerHost {
       await this.emailsService.sendReminder(
         job.data.appointmentId,
         job.data.template,
+        job.data.startAt,
       );
     }
   }

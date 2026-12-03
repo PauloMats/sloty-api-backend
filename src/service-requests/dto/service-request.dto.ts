@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -44,6 +45,28 @@ export class CreateServiceRequestDto {
   @IsString()
   @MaxLength(2)
   state?: string;
+
+  @ApiPropertyOptional({ description: 'Pedido só para este profissional.' })
+  @IsOptional()
+  @IsString()
+  targetBusinessId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  addressLine?: string;
+
+  @ApiPropertyOptional({ example: '2026-07-01' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  preferredDate?: string;
+
+  @ApiPropertyOptional({ example: 'Manhã' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  preferredWindow?: string;
 
   @ApiPropertyOptional({ example: -3.7319 })
   @IsOptional()

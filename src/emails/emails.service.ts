@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AppointmentStatus } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { DateTime } from 'luxon';
 import { Resend } from 'resend';
@@ -13,6 +14,18 @@ import {
   AppointmentEmailTemplate,
   renderAppointmentEmailTemplate,
 } from './templates/appointment-email.templates';
+
+const REMINDERS = [
+  { template: 'appointment-reminder-24h', offsetHours: 24 },
+  { template: 'appointment-reminder-2h', offsetHours: 2 },
+] as const;
+
+const RETRY_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 60_000 },
+  removeOnComplete: 100,
+  removeOnFail: 100,
+};
 
 function isResendPlaceholderKey(value?: string | null) {
   return !value || value === 're_test_key';
@@ -59,21 +72,24 @@ export class EmailsService {
   }
 
   async queueAppointmentEmail(payload: AppointmentEmailContext) {
-    const jobId = `${payload.template}:${payload.appointmentId}:${payload.toEmail}`;
+    // O BullMQ não aceita ":" no id. O horário entra para uma remarcação gerar outro e-mail.
+    const jobId = [
+      payload.template,
+      payload.appointmentId,
+      new Date(payload.appointmentStartAt).getTime(),
+      payload.toEmail,
+    ]
+      .join('_')
+      .replace(/:/g, '-');
     await this.emailsQueue.add('send-appointment-email', payload, {
       jobId,
-      removeOnComplete: 100,
-      removeOnFail: 100,
+      ...RETRY_OPTIONS,
     });
   }
 
+  /** Lembretes antigos não precisam ser apagados: são conferidos na hora de enviar. */
   async scheduleAppointmentReminders(appointmentId: string, startAt: Date) {
-    const reminderDefinitions = [
-      { template: 'appointment-reminder-24h', offsetHours: 24 },
-      { template: 'appointment-reminder-2h', offsetHours: 2 },
-    ] as const;
-
-    for (const reminder of reminderDefinitions) {
+    for (const reminder of REMINDERS) {
       const delay = DateTime.fromJSDate(startAt)
         .minus({ hours: reminder.offsetHours })
         .diffNow()
@@ -85,12 +101,12 @@ export class EmailsService {
           {
             appointmentId,
             template: reminder.template,
+            startAt: startAt.toISOString(),
           },
           {
             delay,
-            jobId: `${reminder.template}:${appointmentId}`,
-            removeOnComplete: 100,
-            removeOnFail: 100,
+            jobId: `${reminder.template}_${appointmentId}_${startAt.getTime()}`,
+            ...RETRY_OPTIONS,
           },
         );
       }
@@ -98,33 +114,38 @@ export class EmailsService {
   }
 
   async sendAppointmentEmail(payload: AppointmentEmailContext) {
-    const localStart = DateTime.fromISO(payload.appointmentStartAt, {
-      zone: 'utc',
-    })
-      .setZone(payload.appointmentTimezone)
-      .toFormat("dd/LL/yyyy 'as' HH:mm");
-    const localEnd = DateTime.fromISO(payload.appointmentEndAt, { zone: 'utc' })
-      .setZone(payload.appointmentTimezone)
-      .toFormat("dd/LL/yyyy 'as' HH:mm");
+    const format = (value: string) =>
+      DateTime.fromISO(value, { zone: 'utc' })
+        .setZone(payload.appointmentTimezone)
+        .setLocale('pt-BR')
+        .toFormat("cccc, dd/LL/yyyy 'às' HH:mm");
+    const appUrl = this.configService.get<string>('FRONTEND_URL');
     const template = renderAppointmentEmailTemplate(payload.template, {
       businessName: payload.businessName,
       serviceName: payload.serviceName,
-      appointmentLocalStart: localStart,
-      appointmentLocalEnd: localEnd,
+      appointmentLocalStart: format(payload.appointmentStartAt),
+      appointmentLocalEnd: format(payload.appointmentEndAt),
       clientName: payload.clientName,
+      link: appUrl
+        ? `${appUrl.replace(/\/$/, '')}/appointments/${payload.appointmentId}`
+        : undefined,
     });
+    const log = {
+      businessId: payload.businessId,
+      userId: payload.userId,
+      appointmentId: payload.appointmentId,
+      template: payload.template,
+      toEmail: payload.toEmail,
+      subject: template.subject,
+    };
 
     const nodeEnv = this.configService.get<string>('NODE_ENV');
     if (nodeEnv === 'test' || nodeEnv === 'development') {
+      this.logger.log(`E-mail simulado: ${payload.template}`);
       return this.prisma.emailLog.create({
         data: {
-          businessId: payload.businessId,
-          userId: payload.userId,
-          appointmentId: payload.appointmentId,
-          resendEmailId: `mock_${payload.appointmentId}_${payload.template}`,
-          template: payload.template,
-          toEmail: payload.toEmail,
-          subject: template.subject,
+          ...log,
+          resendEmailId: `mock_${payload.appointmentId}_${payload.template}_${Date.now()}`,
           status: 'SENT',
         },
       });
@@ -137,58 +158,43 @@ export class EmailsService {
       });
     }
 
-    try {
-      const response = await this.resend.emails.send({
+    // O Resend devolve a recusa em `error`, sem lançar exceção.
+    const response = await this.resend.emails
+      .send({
         from: this.configService.getOrThrow<string>('RESEND_FROM_EMAIL'),
         to: payload.toEmail,
         subject: template.subject,
         html: template.html,
         text: template.text,
-      });
+      })
+      .catch((error: Error) => ({ data: null, error }));
 
-      return this.prisma.emailLog.create({
-        data: {
-          businessId: payload.businessId,
-          userId: payload.userId,
-          appointmentId: payload.appointmentId,
-          resendEmailId: response.data?.id ?? null,
-          template: payload.template,
-          toEmail: payload.toEmail,
-          subject: template.subject,
-          status: 'SENT',
-        },
+    if (response.error) {
+      this.logger.error(`Failed to send email: ${response.error.message}`);
+      await this.prisma.emailLog.create({
+        data: { ...log, status: 'FAILED', errorMessage: response.error.message },
       });
-    } catch (error) {
-      this.logger.error(
-        'Failed to send email.',
-        error instanceof Error ? error.stack : undefined,
-      );
-      return this.prisma.emailLog.create({
-        data: {
-          businessId: payload.businessId,
-          userId: payload.userId,
-          appointmentId: payload.appointmentId,
-          template: payload.template,
-          toEmail: payload.toEmail,
-          subject: template.subject,
-          status: 'FAILED',
-          errorMessage:
-            error instanceof Error ? error.message : 'Unknown email error',
-        },
-      });
+      // Lançar faz a fila tentar de novo.
+      throw new Error(response.error.message);
     }
+
+    return this.prisma.emailLog.create({
+      data: { ...log, resendEmailId: response.data?.id ?? null, status: 'SENT' },
+    });
   }
 
   async sendReminder(
     appointmentId: string,
     template: AppointmentEmailTemplate,
+    expectedStartAt: string,
   ) {
-    const appointment = await this.prisma.appointment.findUniqueOrThrow({
+    const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
       select: {
         id: true,
         businessId: true,
         clientId: true,
+        status: true,
         startAt: true,
         endAt: true,
         business: {
@@ -206,12 +212,25 @@ export class EmailsService {
           select: {
             name: true,
             email: true,
+            notificationPreference: { select: { emailEnabled: true } },
           },
         },
       },
     });
 
-    return this.queueAppointmentEmail({
+    // Cancelado, remarcado, já passado ou com avisos desligados: não envia.
+    if (
+      !appointment ||
+      (appointment.status !== AppointmentStatus.PENDING &&
+        appointment.status !== AppointmentStatus.CONFIRMED) ||
+      appointment.startAt.toISOString() !== expectedStartAt ||
+      appointment.startAt.getTime() <= Date.now() ||
+      appointment.client.notificationPreference?.emailEnabled === false
+    ) {
+      return;
+    }
+
+    await this.queueAppointmentEmail({
       appointmentId: appointment.id,
       businessId: appointment.businessId,
       userId: appointment.clientId,

@@ -42,6 +42,12 @@ export class CreateAppointmentDto {
   source?: string;
 }
 
+export class RescheduleAppointmentDto {
+  @ApiProperty({ example: '2026-04-15T15:00:00.000Z' })
+  @IsDateString()
+  startAt!: string;
+}
+
 export class CancelAppointmentDto {
   @ApiPropertyOptional({ example: 'Cliente nao pode comparecer' })
   @IsOptional()

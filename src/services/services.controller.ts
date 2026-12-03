@@ -38,6 +38,15 @@ export class ServicesController {
     return this.servicesService.list(businessId);
   }
 
+  @Get('manage')
+  @ApiBearerAuth()
+  listAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('businessId') businessId: string,
+  ) {
+    return this.servicesService.listAll(user, businessId);
+  }
+
   @Patch(':serviceId')
   @ApiBearerAuth()
   update(

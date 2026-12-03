@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  BusinessMode,
+  Prisma,
   ServiceProposalStatus,
   ServiceRequestStatus,
 } from '@prisma/client';
@@ -25,7 +25,11 @@ const REQUEST_INCLUDE = {
     select: {
       id: true,
       name: true,
+      phone: true,
     },
+  },
+  targetBusiness: {
+    select: { id: true, name: true, ownerId: true },
   },
   proposals: {
     include: {
@@ -36,12 +40,45 @@ const REQUEST_INCLUDE = {
           name: true,
           category: true,
           city: true,
+          phone: true,
         },
       },
     },
     orderBy: { createdAt: 'desc' as const },
   },
 };
+
+const OPEN_STATUSES: ServiceRequestStatus[] = [
+  ServiceRequestStatus.OPEN,
+  ServiceRequestStatus.IN_NEGOTIATION,
+];
+
+type FullRequest = Prisma.ServiceRequestGetPayload<{
+  include: typeof REQUEST_INCLUDE;
+}>;
+
+/**
+ * O que um profissional pode ver: só a própria proposta e, enquanto o cliente
+ * não aceitar a dele, nada de endereço ou telefone.
+ */
+function viewForProvider(request: FullRequest, businessId: string) {
+  const own = request.proposals.filter((item) => item.businessId === businessId);
+  const accepted = own.some((item) => item.status === ServiceProposalStatus.ACCEPTED);
+
+  return {
+    ...request,
+    proposals: own,
+    client: {
+      id: request.client.id,
+      name: accepted ? request.client.name : request.client.name.split(' ')[0],
+      phone: accepted ? request.client.phone : null,
+    },
+    address: accepted ? request.address : null,
+    addressLine: accepted ? request.addressLine : null,
+    latitude: accepted ? request.latitude : null,
+    longitude: accepted ? request.longitude : null,
+  };
+}
 
 const PUBLIC_REQUEST_SELECT = {
   id: true,
@@ -102,6 +139,10 @@ export class ServiceRequestsService {
 
     return this.prisma.serviceRequest.create({
       data: {
+        targetBusinessId: dto.targetBusinessId,
+        addressLine: dto.addressLine,
+        preferredDate: dto.preferredDate,
+        preferredWindow: dto.preferredWindow,
         clientId: user.sub,
         categoryId: dto.categoryId,
         addressId: dto.addressId,
@@ -123,7 +164,9 @@ export class ServiceRequestsService {
   listOpen(query: ListServiceRequestsQueryDto = {}) {
     return this.prisma.serviceRequest.findMany({
       where: {
-        status: query.status ?? ServiceRequestStatus.OPEN,
+        status: query.status ?? { in: OPEN_STATUSES },
+        // Pedido endereçado a um profissional não é público.
+        targetBusinessId: null,
         city: query.city
           ? {
               contains: query.city,
@@ -136,6 +179,56 @@ export class ServiceRequestsService {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+  }
+
+  /** Pedidos para um profissional: os dele, os que respondeu e os abertos da cidade. */
+  async listInbox(user: AuthenticatedUser, businessId: string) {
+    await this.businessesService.assertCanManageBusiness(user, businessId);
+    const business = await this.prisma.business.findUniqueOrThrow({
+      where: { id: businessId },
+      select: { city: true, ownerId: true },
+    });
+    const city = business.city?.split(',')[0].trim();
+
+    const requests = await this.prisma.serviceRequest.findMany({
+      where: {
+        clientId: { not: business.ownerId },
+        OR: [
+          { targetBusinessId: businessId },
+          { proposals: { some: { businessId } } },
+          ...(city
+            ? [
+                {
+                  targetBusinessId: null,
+                  status: { in: OPEN_STATUSES },
+                  city: { contains: city, mode: 'insensitive' as const },
+                },
+              ]
+            : []),
+        ],
+      },
+      include: REQUEST_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    return requests.map((request) => viewForProvider(request, businessId));
+  }
+
+  async cancel(user: AuthenticatedUser, requestId: string) {
+    const { count } = await this.prisma.serviceRequest.updateMany({
+      where: { id: requestId, clientId: user.sub, status: { in: OPEN_STATUSES } },
+      data: { status: ServiceRequestStatus.CANCELLED },
+    });
+
+    if (!count) {
+      throw new BadRequestException({
+        code: 'SERVICE_REQUEST_NOT_OPEN',
+        message: 'Only your open requests can be cancelled.',
+      });
+    }
+
+    return this.getById(user, requestId);
   }
 
   listMine(user: AuthenticatedUser) {
@@ -163,18 +256,30 @@ export class ServiceRequestsService {
       return request;
     }
 
-    const canSeeProposal = request.proposals.some(
-      (proposal) => proposal.business.ownerId === user.sub,
+    const businesses = await this.prisma.business.findMany({
+      where: { ownerId: user.sub },
+      select: { id: true, city: true },
+    });
+    const mine = businesses.find(
+      (business) =>
+        request.targetBusinessId === business.id ||
+        request.proposals.some((item) => item.businessId === business.id) ||
+        (!request.targetBusinessId &&
+          OPEN_STATUSES.includes(request.status) &&
+          Boolean(business.city) &&
+          request.city
+            .toLowerCase()
+            .includes(business.city!.split(',')[0].trim().toLowerCase())),
     );
 
-    if (!canSeeProposal) {
+    if (!mine) {
       throw new ForbiddenException({
         code: 'SERVICE_REQUEST_ACCESS_FORBIDDEN',
         message: 'You do not have access to this service request.',
       });
     }
 
-    return request;
+    return viewForProvider(request, mine.id);
   }
 
   async createProposal(
@@ -189,7 +294,7 @@ export class ServiceRequestsService {
       this.prisma.business.findUnique({ where: { id: dto.businessId } }),
     ]);
 
-    if (!request || request.status !== ServiceRequestStatus.OPEN) {
+    if (!request || !OPEN_STATUSES.includes(request.status)) {
       throw new BadRequestException({
         code: 'SERVICE_REQUEST_NOT_OPEN',
         message: 'Only open requests can receive proposals.',
@@ -203,25 +308,34 @@ export class ServiceRequestsService {
       });
     }
 
-    if (
-      business.mode !== BusinessMode.ON_DEMAND_REQUEST &&
-      business.mode !== BusinessMode.HYBRID
-    ) {
+    if (request.targetBusinessId && request.targetBusinessId !== business.id) {
+      throw new ForbiddenException({
+        code: 'SERVICE_REQUEST_ACCESS_FORBIDDEN',
+        message: 'This request was sent to another professional.',
+      });
+    }
+
+    if (request.clientId === user.sub) {
       throw new BadRequestException({
-        code: 'BUSINESS_MODE_INCOMPATIBLE',
-        message: 'Business must support on-demand requests to send proposals.',
+        code: 'SERVICE_REQUEST_OWN',
+        message: 'You cannot send a proposal to your own request.',
       });
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const proposal = await tx.serviceRequestProposal.create({
-        data: {
-          requestId,
-          businessId: dto.businessId,
-          message: dto.message,
-          estimatedPriceCents: dto.estimatedPriceCents,
-          estimatedDurationMinutes: dto.estimatedDurationMinutes,
+      // Enviar de novo corrige a proposta anterior.
+      const data = {
+        message: dto.message,
+        estimatedPriceCents: dto.estimatedPriceCents,
+        estimatedDurationMinutes: dto.estimatedDurationMinutes,
+        status: ServiceProposalStatus.SENT,
+      };
+      const proposal = await tx.serviceRequestProposal.upsert({
+        where: {
+          requestId_businessId: { requestId, businessId: dto.businessId },
         },
+        create: { requestId, businessId: dto.businessId, ...data },
+        update: data,
       });
 
       await tx.serviceRequest.update({
@@ -246,6 +360,13 @@ export class ServiceRequestsService {
       throw new ForbiddenException({
         code: 'SERVICE_REQUEST_ACCESS_FORBIDDEN',
         message: 'Only the requester can accept a proposal.',
+      });
+    }
+
+    if (!OPEN_STATUSES.includes(request.status)) {
+      throw new BadRequestException({
+        code: 'SERVICE_REQUEST_NOT_OPEN',
+        message: 'This request can no longer accept proposals.',
       });
     }
 

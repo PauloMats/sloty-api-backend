@@ -21,6 +21,8 @@ import { AvailabilityModule } from './availability/availability.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { EmailsModule } from './emails/emails.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ReviewsModule } from './reviews/reviews.module';
+import { FavoritesModule } from './favorites/favorites.module';
 import { BillingModule } from './billing/billing.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { UploadsModule } from './uploads/uploads.module';
@@ -53,6 +55,8 @@ import { UploadsModule } from './uploads/uploads.module';
     AppointmentsModule,
     EmailsModule,
     NotificationsModule,
+    ReviewsModule,
+    FavoritesModule,
     BillingModule,
     WebhooksModule,
     UploadsModule,

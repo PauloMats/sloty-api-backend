@@ -31,6 +31,7 @@ export class ServicesService {
         bufferBeforeMinutes: dto.bufferBeforeMinutes ?? 0,
         bufferAfterMinutes: dto.bufferAfterMinutes ?? 0,
         isActive: dto.isActive ?? true,
+        quoteOnly: dto.quoteOnly ?? false,
       },
     });
   }
@@ -38,6 +39,14 @@ export class ServicesService {
   list(businessId: string) {
     return this.prisma.service.findMany({
       where: { businessId, isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async listAll(user: AuthenticatedUser, businessId: string) {
+    await this.businessesService.assertCanManageBusiness(user, businessId);
+    return this.prisma.service.findMany({
+      where: { businessId },
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -69,8 +78,10 @@ export class ServicesService {
         businessId,
       },
     });
-    await this.prisma.service.delete({
+    // Reservas antigas apontam para o serviço, então ele só sai de circulação.
+    await this.prisma.service.update({
       where: { id: service.id },
+      data: { isActive: false },
     });
 
     return {

@@ -46,6 +46,24 @@ export class ServiceRequestsController {
     return this.serviceRequestsService.listMine(user);
   }
 
+  @Get('inbox/:businessId')
+  @ApiBearerAuth()
+  listInbox(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('businessId') businessId: string,
+  ) {
+    return this.serviceRequestsService.listInbox(user, businessId);
+  }
+
+  @Patch(':requestId/cancel')
+  @ApiBearerAuth()
+  cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId') requestId: string,
+  ) {
+    return this.serviceRequestsService.cancel(user, requestId);
+  }
+
   @Get(':requestId')
   @ApiBearerAuth()
   getById(

@@ -165,6 +165,7 @@ export class AvailabilityService {
     businessId: string,
     serviceId: string,
     startAt: Date,
+    ignoreAppointmentId?: string,
   ) {
     const service = await prisma.service.findFirst({
       where: {
@@ -201,6 +202,7 @@ export class AvailabilityService {
       businessId,
       serviceId,
       dateInBusinessTimezone as string,
+      ignoreAppointmentId,
     );
     const matchedSlot = slots.find(
       (slot) => new Date(slot.startAt).getTime() === startAt.getTime(),
@@ -225,6 +227,7 @@ export class AvailabilityService {
     businessId: string,
     serviceId: string,
     date: string,
+    ignoreAppointmentId?: string,
   ) {
     const business = await prisma.business.findUnique({
       where: { id: businessId },
@@ -266,6 +269,7 @@ export class AvailabilityService {
       prisma.appointment.findMany({
         where: {
           businessId,
+          ...(ignoreAppointmentId ? { id: { not: ignoreAppointmentId } } : {}),
           status: {
             in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
           },
@@ -279,7 +283,7 @@ export class AvailabilityService {
     ]);
 
     const occupiedIntervals = this.buildOccupiedIntervals(appointments);
-    return calculateSlots({
+    const slots = calculateSlots({
       date,
       timezone: business.timezone,
       service: {
@@ -291,6 +295,9 @@ export class AvailabilityService {
       closures,
       occupiedIntervals,
     });
+    // Horário que já passou não pode ser oferecido nem reservado.
+    const now = Date.now();
+    return slots.filter((slot) => new Date(slot.startAt).getTime() > now);
   }
 
   private buildOccupiedIntervals(

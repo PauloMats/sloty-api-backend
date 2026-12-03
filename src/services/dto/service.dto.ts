@@ -45,6 +45,11 @@ export class CreateCatalogServiceDto {
   @Min(0)
   bufferAfterMinutes?: number;
 
+  @ApiPropertyOptional({ default: false, description: 'Preço só por orçamento.' })
+  @IsOptional()
+  @IsBoolean()
+  quoteOnly?: boolean;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()

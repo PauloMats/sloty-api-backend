@@ -23,6 +23,7 @@ import {
   AppointmentRangeQueryDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
+  RescheduleAppointmentDto,
 } from './dto/appointment.dto';
 
 const APPOINTMENT_INCLUDE = {
@@ -51,6 +52,9 @@ const APPOINTMENT_INCLUDE = {
       id: true,
       name: true,
     },
+  },
+  review: {
+    select: { id: true, rating: true, comment: true },
   },
   events: {
     orderBy: {
@@ -259,6 +263,91 @@ export class AppointmentsService {
 
     await this.eventEmitter.emitAsync('appointment.cancelled', {
       appointmentId: updated.id,
+    });
+    return updated;
+  }
+
+  async reschedule(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    dto: RescheduleAppointmentDto,
+  ) {
+    const appointment = await this.getById(user, appointmentId);
+    const byClient = appointment.clientId === user.sub;
+
+    if (!byClient) {
+      await this.businessesService.assertCanManageBusiness(
+        user,
+        appointment.businessId,
+      );
+    }
+
+    const startAt = new Date(dto.startAt);
+    if (startAt.getTime() <= Date.now()) {
+      throw new BadRequestException({
+        code: 'APPOINTMENT_IN_THE_PAST',
+        message: 'Choose a time in the future.',
+      });
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const lockDate = DateTime.fromJSDate(startAt, { zone: 'utc' }).toISODate();
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`${appointment.businessId}:${lockDate}`}))`,
+      );
+
+      const current = await tx.appointment.findUniqueOrThrow({
+        where: { id: appointmentId },
+      });
+      if (
+        current.status !== AppointmentStatus.PENDING &&
+        current.status !== AppointmentStatus.CONFIRMED
+      ) {
+        throw new BadRequestException({
+          code: 'APPOINTMENT_FINALIZED',
+          message: 'Only open appointments can be rescheduled.',
+        });
+      }
+
+      const { endAt } = await this.availabilityService.assertSlotAvailable(
+        tx,
+        current.businessId,
+        current.serviceId,
+        startAt,
+        appointmentId,
+      );
+      // Quando é o cliente que muda, o profissional precisa confirmar de novo.
+      const status = byClient ? AppointmentStatus.PENDING : current.status;
+
+      await tx.appointment.update({
+        where: { id: appointmentId },
+        data: {
+          startAt,
+          endAt,
+          status,
+          ...(byClient ? { confirmedAt: null } : {}),
+        },
+      });
+      await tx.appointmentEvent.create({
+        data: {
+          appointmentId,
+          type: AppointmentEventType.RESCHEDULED,
+          actorUserId: user.sub,
+          payload: {
+            from: current.startAt.toISOString(),
+            to: startAt.toISOString(),
+          },
+        },
+      });
+
+      return tx.appointment.findUniqueOrThrow({
+        where: { id: appointmentId },
+        include: APPOINTMENT_INCLUDE,
+      });
+    });
+
+    await this.eventEmitter.emitAsync('appointment.rescheduled', {
+      appointmentId,
     });
     return updated;
   }
