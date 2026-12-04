@@ -152,6 +152,7 @@ export class AvailabilityService {
           businessId,
           serviceId,
           date,
+          query.excludeAppointmentId,
         ),
       });
       cursor = cursor.plus({ days: 1 });

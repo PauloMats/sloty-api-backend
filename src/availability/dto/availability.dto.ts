@@ -12,6 +12,7 @@ import {
   Max,
   Min,
   ValidateNested,
+  MaxLength,
 } from 'class-validator';
 
 export class WeeklyAvailabilityEntryDto {
@@ -66,6 +67,13 @@ export class AvailabilitySlotsQueryDto {
 }
 
 export class AvailabilityRangeQueryDto {
+  /** Na remarcação, o próprio agendamento não ocupa horário. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  excludeAppointmentId?: string;
+
   @ApiProperty({ example: '2026-04-14' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   startDate!: string;
