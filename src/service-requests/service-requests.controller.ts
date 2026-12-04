@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -10,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { RecordPaymentDto } from '../common/dto/payment.dto';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import {
   CreateServiceProposalDto,
@@ -62,6 +64,34 @@ export class ServiceRequestsController {
     @Param('requestId') requestId: string,
   ) {
     return this.serviceRequestsService.cancel(user, requestId);
+  }
+
+  @Patch(':requestId/complete')
+  @ApiBearerAuth()
+  complete(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId') requestId: string,
+  ) {
+    return this.serviceRequestsService.complete(user, requestId);
+  }
+
+  @Patch(':requestId/payment')
+  @ApiBearerAuth()
+  recordPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId') requestId: string,
+    @Body() dto: RecordPaymentDto,
+  ) {
+    return this.serviceRequestsService.recordPayment(user, requestId, dto);
+  }
+
+  @Delete(':requestId/payment')
+  @ApiBearerAuth()
+  clearPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId') requestId: string,
+  ) {
+    return this.serviceRequestsService.clearPayment(user, requestId);
   }
 
   @Get(':requestId')

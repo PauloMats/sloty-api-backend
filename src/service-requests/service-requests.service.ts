@@ -10,6 +10,12 @@ import {
   ServiceRequestStatus,
 } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
+import { RecordPaymentDto } from '../common/dto/payment.dto';
+import {
+  hidePayment,
+  NO_PAYMENT,
+  paymentData,
+} from '../common/utils/payment.util';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -62,11 +68,15 @@ type FullRequest = Prisma.ServiceRequestGetPayload<{
  * não aceitar a dele, nada de endereço ou telefone.
  */
 function viewForProvider(request: FullRequest, businessId: string) {
-  const own = request.proposals.filter((item) => item.businessId === businessId);
-  const accepted = own.some((item) => item.status === ServiceProposalStatus.ACCEPTED);
+  const own = request.proposals.filter(
+    (item) => item.businessId === businessId,
+  );
+  const accepted = own.some(
+    (item) => item.status === ServiceProposalStatus.ACCEPTED,
+  );
 
   return {
-    ...request,
+    ...(accepted ? request : hidePayment(request)),
     proposals: own,
     client: {
       id: request.client.id,
@@ -217,7 +227,11 @@ export class ServiceRequestsService {
 
   async cancel(user: AuthenticatedUser, requestId: string) {
     const { count } = await this.prisma.serviceRequest.updateMany({
-      where: { id: requestId, clientId: user.sub, status: { in: OPEN_STATUSES } },
+      where: {
+        id: requestId,
+        clientId: user.sub,
+        status: { in: OPEN_STATUSES },
+      },
       data: { status: ServiceRequestStatus.CANCELLED },
     });
 
@@ -231,12 +245,89 @@ export class ServiceRequestsService {
     return this.getById(user, requestId);
   }
 
-  listMine(user: AuthenticatedUser) {
-    return this.prisma.serviceRequest.findMany({
+  async listMine(user: AuthenticatedUser) {
+    const requests = await this.prisma.serviceRequest.findMany({
       where: { clientId: user.sub },
       include: REQUEST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
+    return requests.map(hidePayment);
+  }
+
+  /** Quem teve a proposta aceita encerra o serviço. */
+  async complete(user: AuthenticatedUser, requestId: string) {
+    await this.assertAcceptedProvider(user, requestId);
+    const { count } = await this.prisma.serviceRequest.updateMany({
+      where: { id: requestId, status: ServiceRequestStatus.ACCEPTED },
+      data: {
+        status: ServiceRequestStatus.COMPLETED,
+        completedAt: new Date(),
+      },
+    });
+
+    if (!count) {
+      throw new BadRequestException({
+        code: 'SERVICE_REQUEST_NOT_ACCEPTED',
+        message: 'Only accepted requests can be completed.',
+      });
+    }
+
+    return this.getById(user, requestId);
+  }
+
+  async recordPayment(
+    user: AuthenticatedUser,
+    requestId: string,
+    dto: RecordPaymentDto,
+  ) {
+    return this.writePayment(user, requestId, paymentData(dto));
+  }
+
+  async clearPayment(user: AuthenticatedUser, requestId: string) {
+    return this.writePayment(user, requestId, NO_PAYMENT);
+  }
+
+  private async writePayment(
+    user: AuthenticatedUser,
+    requestId: string,
+    data: Prisma.ServiceRequestUpdateManyMutationInput,
+  ) {
+    await this.assertAcceptedProvider(user, requestId);
+    const { count } = await this.prisma.serviceRequest.updateMany({
+      where: { id: requestId, status: ServiceRequestStatus.COMPLETED },
+      data,
+    });
+
+    if (!count) {
+      throw new BadRequestException({
+        code: 'PAYMENT_NOT_ALLOWED',
+        message: 'Only completed requests can have a payment.',
+      });
+    }
+
+    return this.getById(user, requestId);
+  }
+
+  private async assertAcceptedProvider(
+    user: AuthenticatedUser,
+    requestId: string,
+  ) {
+    const accepted = await this.prisma.serviceRequestProposal.findFirst({
+      where: { requestId, status: ServiceProposalStatus.ACCEPTED },
+      select: { businessId: true },
+    });
+
+    if (!accepted) {
+      throw new BadRequestException({
+        code: 'SERVICE_REQUEST_NOT_ACCEPTED',
+        message: 'This request has no accepted proposal.',
+      });
+    }
+
+    await this.businessesService.assertCanManageBusiness(
+      user,
+      accepted.businessId,
+    );
   }
 
   async getById(user: AuthenticatedUser, requestId: string) {
@@ -253,7 +344,7 @@ export class ServiceRequestsService {
     }
 
     if (request.clientId === user.sub) {
-      return request;
+      return hidePayment(request);
     }
 
     const businesses = await this.prisma.business.findMany({

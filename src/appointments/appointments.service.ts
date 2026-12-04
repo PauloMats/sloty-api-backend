@@ -16,6 +16,12 @@ import { DateTime } from 'luxon';
 import { AvailabilityService } from '../availability/availability.service';
 import { BusinessesService } from '../businesses/businesses.service';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
+import { RecordPaymentDto } from '../common/dto/payment.dto';
+import {
+  hidePayment,
+  NO_PAYMENT,
+  paymentData,
+} from '../common/utils/payment.util';
 import { sha256 } from '../common/utils/hash.util';
 import { serializeDeterministic } from '../common/utils/serialization.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -155,6 +161,8 @@ export class AppointmentsService {
           startAt: new Date(dto.startAt),
           endAt,
           notes: dto.notes,
+          // Mudar o preço na tabela não altera o que já foi marcado.
+          priceCents: service.priceCents,
           source: dto.source ?? 'api',
           status: AppointmentStatus.PENDING,
         },
@@ -206,14 +214,15 @@ export class AppointmentsService {
     return appointment;
   }
 
-  getMyAppointments(user: AuthenticatedUser) {
-    return this.prisma.appointment.findMany({
+  async getMyAppointments(user: AuthenticatedUser) {
+    const appointments = await this.prisma.appointment.findMany({
       where: {
         clientId: user.sub,
       },
       include: APPOINTMENT_INCLUDE,
       orderBy: { startAt: 'asc' },
     });
+    return appointments.map(hidePayment);
   }
 
   async getById(user: AuthenticatedUser, appointmentId: string) {
@@ -230,7 +239,9 @@ export class AppointmentsService {
     }
 
     await this.assertCanAccessAppointment(user, appointment);
-    return appointment;
+    return appointment.clientId === user.sub
+      ? hidePayment(appointment)
+      : appointment;
   }
 
   async cancel(
@@ -419,6 +430,38 @@ export class AppointmentsService {
       appointmentId,
     });
     return updated;
+  }
+
+  async recordPayment(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    dto: RecordPaymentDto,
+  ) {
+    return this.writePayment(user, appointmentId, paymentData(dto));
+  }
+
+  async clearPayment(user: AuthenticatedUser, appointmentId: string) {
+    return this.writePayment(user, appointmentId, NO_PAYMENT);
+  }
+
+  private async writePayment(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    data: Prisma.AppointmentUpdateInput,
+  ) {
+    const appointment = await this.getManaged(user, appointmentId);
+    if (appointment.status !== AppointmentStatus.COMPLETED) {
+      throw new BadRequestException({
+        code: 'PAYMENT_NOT_ALLOWED',
+        message: 'Only completed appointments can have a payment.',
+      });
+    }
+
+    return this.prisma.appointment.update({
+      where: { id: appointmentId },
+      data,
+      include: APPOINTMENT_INCLUDE,
+    });
   }
 
   /** Um lembrete só: insistir irrita o cliente. */

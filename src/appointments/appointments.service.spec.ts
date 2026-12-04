@@ -270,4 +270,47 @@ describe('AppointmentsService', () => {
       });
     });
   });
+
+  describe('recebimento', () => {
+    const owner = {
+      sub: 'owner_1',
+      email: 'dono@example.com',
+      role: UserRole.OWNER,
+    };
+
+    it('só aceita valor de atendimento concluído', async () => {
+      const { service } = createService();
+      jest
+        .spyOn(service, 'getById')
+        .mockResolvedValue({ status: AppointmentStatus.CONFIRMED } as never);
+
+      await expect(
+        service.recordPayment(owner, 'appt_1', {
+          amountCents: 3500,
+          method: 'PIX',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'PAYMENT_NOT_ALLOWED' } });
+    });
+
+    it('não entrega o recebimento ao cliente', async () => {
+      const { service, prisma } = createService();
+      Object.assign(prisma, {
+        appointment: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: 'appt_1', receivedCents: 3500, paymentMethod: 'PIX' },
+            ]),
+        },
+      });
+
+      const [mine] = await service.getMyAppointments(owner);
+
+      expect(mine).toMatchObject({
+        id: 'appt_1',
+        receivedCents: null,
+        paymentMethod: null,
+      });
+    });
+  });
 });

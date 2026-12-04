@@ -260,6 +260,10 @@ model Business {
 }
 
 model ServiceRequest {
+  completedAt        DateTime?
+  receivedCents      Int?
+  paymentMethod      PaymentMethod?
+  paidAt             DateTime?
   id                 String                   @id @default(cuid())
   clientId           String
   categoryId         String?
@@ -468,6 +472,10 @@ model BusinessClosure {
 }
 
 model Appointment {
+  priceCents         Int?
+  receivedCents      Int?
+  paymentMethod      PaymentMethod?
+  paidAt             DateTime?
   id                 String             @id @default(cuid())
   businessId         String
   serviceId          String
@@ -642,4 +650,11 @@ model Favorite {
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@id([userId, businessId])
+}
+
+enum PaymentMethod {
+  PIX
+  CASH
+  CARD
+  OTHER
 }

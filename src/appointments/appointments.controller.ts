@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -10,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RecordPaymentDto } from '../common/dto/payment.dto';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { AppointmentsService } from './appointments.service';
 import {
@@ -104,6 +106,23 @@ export class AppointmentsController {
     @Param('appointmentId') appointmentId: string,
   ) {
     return this.appointmentsService.requestReview(user, appointmentId);
+  }
+
+  @Patch('appointments/:appointmentId/payment')
+  recordPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+    @Body() dto: RecordPaymentDto,
+  ) {
+    return this.appointmentsService.recordPayment(user, appointmentId, dto);
+  }
+
+  @Delete('appointments/:appointmentId/payment')
+  clearPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+  ) {
+    return this.appointmentsService.clearPayment(user, appointmentId);
   }
 
   @Patch('appointments/:appointmentId/no-show')
