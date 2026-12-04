@@ -28,6 +28,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
 import { MediaModule } from './media/media.module';
 import { PlansModule } from './plans/plans.module';
 import { PlansApiModule } from './plans/plans-api.module';
+import { ReferralsModule } from './referrals/referrals.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { PlansApiModule } from './plans/plans-api.module';
     PrismaModule,
     PlansModule,
     PlansApiModule,
+    ReferralsModule,
     QueueModule,
     AuthModule,
     UsersModule,

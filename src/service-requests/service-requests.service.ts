@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Prisma,
   ServiceProposalStatus,
@@ -129,6 +130,7 @@ export class ServiceRequestsService {
     private readonly prisma: PrismaService,
     private readonly businessesService: BusinessesService,
     private readonly plans: PlansService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(user: AuthenticatedUser, dto: CreateServiceRequestDto) {
@@ -273,6 +275,9 @@ export class ServiceRequestsService {
         message: 'Only accepted requests can be completed.',
       });
     }
+    await this.eventEmitter.emitAsync('service-request.completed', {
+      requestId,
+    });
 
     return this.getById(user, requestId);
   }

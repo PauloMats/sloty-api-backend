@@ -78,6 +78,11 @@ export class UsersService {
           isActive: true,
           createdAt: true,
           updatedAt: true,
+          referralCode: true,
+          referralsMade: {
+            select: { createdAt: true, rewardedAt: true, referrerMonths: true },
+          },
+          referredBy: { select: { createdAt: true, rewardedAt: true } },
         },
       }),
       this.prisma.userAddress.findMany({ where: { userId } }),
@@ -198,6 +203,7 @@ export class UsersService {
           email: anonymousEmail,
           phone: null,
           avatarKey: null,
+          referralCode: null,
           isActive: false,
         },
       });
