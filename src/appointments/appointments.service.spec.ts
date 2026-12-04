@@ -187,4 +187,87 @@ describe('AppointmentsService', () => {
       ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
+
+  describe('dia do serviço', () => {
+    const owner = {
+      sub: 'owner_1',
+      email: 'dono@example.com',
+      role: UserRole.OWNER,
+    };
+    const appointment = (patch: Record<string, unknown> = {}) => ({
+      id: 'appt_1',
+      businessId: 'biz_1',
+      clientId: 'client_1',
+      status: AppointmentStatus.CONFIRMED,
+      startAt: new Date(),
+      business: { timezone: 'America/Fortaleza' },
+      review: null,
+      ...patch,
+    });
+    const setup = (found: ReturnType<typeof appointment>, count = 1) => {
+      const context = createService();
+      const tx = {
+        appointment: { updateMany: jest.fn().mockResolvedValue({ count }) },
+        appointmentEvent: { create: jest.fn() },
+      };
+      context.prisma.$transaction.mockImplementation((run) => run(tx));
+      jest.spyOn(context.service, 'getById').mockResolvedValue(found as never);
+      return { ...context, tx };
+    };
+
+    it('avisa o cliente quando o profissional sai', async () => {
+      const { service, tx, emitAsync } = setup(appointment());
+
+      await service.markOnTheWay(owner, 'appt_1');
+
+      expect(tx.appointmentEvent.create).toHaveBeenCalled();
+      expect(emitAsync).toHaveBeenCalledWith('appointment.on-the-way', {
+        appointmentId: 'appt_1',
+      });
+    });
+
+    it('não repete o aviso no segundo toque', async () => {
+      const { service, emitAsync } = setup(appointment(), 0);
+
+      await service.markArrived(owner, 'appt_1');
+
+      expect(emitAsync).not.toHaveBeenCalled();
+    });
+
+    it('recusa etapa antes do dia marcado', async () => {
+      const nextWeek = new Date(Date.now() + 7 * 86400000);
+      const { service } = setup(appointment({ startAt: nextWeek }));
+
+      await expect(service.markOnTheWay(owner, 'appt_1')).rejects.toMatchObject(
+        {
+          response: { code: 'SERVICE_DAY_NOT_REACHED' },
+        },
+      );
+    });
+
+    it('exige confirmação antes de sair', async () => {
+      const { service } = setup(
+        appointment({ status: AppointmentStatus.PENDING }),
+      );
+
+      await expect(service.markOnTheWay(owner, 'appt_1')).rejects.toMatchObject(
+        {
+          response: { code: 'APPOINTMENT_NOT_CONFIRMED' },
+        },
+      );
+    });
+
+    it('lembra a avaliação uma vez só', async () => {
+      const { service } = setup(
+        appointment({ status: AppointmentStatus.COMPLETED }),
+        0,
+      );
+
+      await expect(
+        service.requestReview(owner, 'appt_1'),
+      ).rejects.toMatchObject({
+        response: { code: 'REVIEW_ALREADY_REQUESTED' },
+      });
+    });
+  });
 });

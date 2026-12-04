@@ -73,6 +73,9 @@ enum FulfillmentType {
 }
 
 enum AppointmentEventType {
+  ON_THE_WAY
+  ARRIVED
+  REVIEW_REQUESTED
   RESCHEDULED
   CREATED
   CONFIRMED
@@ -246,14 +249,14 @@ model Business {
   billingCustomer     BillingCustomer?
   billingSubscription BillingSubscription?
   paymentRecords      PaymentRecord[]
+  reviews             Review[]
+  favorites           Favorite[]
+  targetedRequests    ServiceRequest[]
 
   @@index([ownerId])
   @@index([categoryId])
   @@index([city])
   @@index([latitude, longitude])
-  reviews             Review[]
-  favorites           Favorite[]
-  targetedRequests    ServiceRequest[]
 }
 
 model ServiceRequest {
@@ -280,16 +283,16 @@ model ServiceRequest {
   address            UserAddress?             @relation(fields: [addressId], references: [id], onDelete: SetNull)
   proposals          ServiceRequestProposal[]
   conversations      Conversation[]
-
-  @@index([clientId, createdAt])
-  @@index([categoryId])
-  @@index([city, status])
-  @@index([status, createdAt])
   targetBusinessId   String?
   addressLine        String?
   preferredDate      String?
   preferredWindow    String?
   targetBusiness     Business?                @relation(fields: [targetBusinessId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+  @@index([categoryId])
+  @@index([city, status])
+  @@index([status, createdAt])
 }
 
 model ServiceRequestProposal {
@@ -374,9 +377,9 @@ model Service {
   updatedAt           DateTime      @updatedAt
   business            Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   appointments        Appointment[]
+  quoteOnly           Boolean       @default(false)
 
   @@index([businessId])
-  quoteOnly           Boolean       @default(false)
 }
 
 model MenuItem {
@@ -480,6 +483,9 @@ model Appointment {
   cancelledAt        DateTime?
   completedAt        DateTime?
   noShowAt           DateTime?
+  onTheWayAt         DateTime?
+  arrivedAt          DateTime?
+  reviewRequestedAt  DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   business           Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -490,11 +496,11 @@ model Appointment {
   emailLogs          EmailLog[]
   paymentRecords     PaymentRecord[]
   conversations      Conversation[]
+  review             Review?
 
   @@index([businessId, startAt])
   @@index([clientId, startAt])
   @@index([status])
-  review             Review?
 }
 
 model AppointmentEvent {
@@ -518,6 +524,7 @@ model Notification {
   status    NotificationStatus  @default(PENDING)
   payload   Json
   sentAt    DateTime?
+  readAt    DateTime?
   createdAt DateTime            @default(now())
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 

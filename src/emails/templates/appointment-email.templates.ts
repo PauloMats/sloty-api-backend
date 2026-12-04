@@ -21,12 +21,19 @@ export type AppointmentEmailTemplate =
   | 'appointment-cancelled-business'
   | 'appointment-rescheduled-client'
   | 'appointment-rescheduled-business'
+  | 'appointment-on-the-way-client'
+  | 'appointment-arrived-client'
+  | 'appointment-completed-client'
+  | 'appointment-review-request-client'
   | 'appointment-reminder-24h'
   | 'appointment-reminder-2h';
 
 type Copy = { subject: string; title: string; message: string };
 
-function copyFor(template: AppointmentEmailTemplate, input: TemplateInput): Copy {
+export function appointmentCopy(
+  template: AppointmentEmailTemplate,
+  input: Pick<TemplateInput, 'businessName' | 'serviceName' | 'clientName'>,
+): Copy {
   const hello = `Olá, ${input.clientName}.`;
   const copies: Record<AppointmentEmailTemplate, Copy> = {
     'appointment-created-client': {
@@ -64,6 +71,26 @@ function copyFor(template: AppointmentEmailTemplate, input: TemplateInput): Copy
       title: 'Agendamento remarcado',
       message: 'Confira o novo horário e confirme no Sloty se precisar.',
     },
+    'appointment-on-the-way-client': {
+      subject: `${input.businessName} está a caminho`,
+      title: 'O profissional está a caminho',
+      message: `${hello} ${input.businessName} saiu para o seu atendimento.`,
+    },
+    'appointment-arrived-client': {
+      subject: `${input.businessName} chegou`,
+      title: 'O profissional chegou',
+      message: `${hello} ${input.businessName} informou que já chegou.`,
+    },
+    'appointment-completed-client': {
+      subject: `Como foi o atendimento com ${input.businessName}?`,
+      title: 'Atendimento concluído',
+      message: `${hello} Conte como foi: sua avaliação ajuda outras pessoas.`,
+    },
+    'appointment-review-request-client': {
+      subject: `${input.businessName} gostaria da sua avaliação`,
+      title: 'Falta a sua avaliação',
+      message: `${hello} Leva menos de um minuto avaliar o atendimento.`,
+    },
     'appointment-reminder-24h': {
       subject: `Lembrete: ${input.serviceName} é amanhã`,
       title: 'Seu atendimento é amanhã',
@@ -94,7 +121,7 @@ export function renderAppointmentEmailTemplate(
   template: AppointmentEmailTemplate,
   input: TemplateInput,
 ): EmailTemplateResult {
-  const copy = copyFor(template, input);
+  const copy = appointmentCopy(template, input);
   const rows: Array<[string, string]> = [
     ['Serviço', input.serviceName],
     ['Profissional', input.businessName],

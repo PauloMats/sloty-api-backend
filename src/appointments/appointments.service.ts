@@ -291,7 +291,9 @@ export class AppointmentsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const lockDate = DateTime.fromJSDate(startAt, { zone: 'utc' }).toISODate();
+      const lockDate = DateTime.fromJSDate(startAt, {
+        zone: 'utc',
+      }).toISODate();
       await tx.$executeRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`${appointment.businessId}:${lockDate}`}))`,
       );
@@ -325,6 +327,9 @@ export class AppointmentsService {
           startAt,
           endAt,
           status,
+          // Outro horário, outro atendimento: as etapas recomeçam.
+          onTheWayAt: null,
+          arrivedAt: null,
           ...(byClient ? { confirmedAt: null } : {}),
         },
       });
@@ -367,6 +372,8 @@ export class AppointmentsService {
       {
         confirmedAt: new Date(),
       },
+      {},
+      [AppointmentStatus.PENDING],
     );
     await this.eventEmitter.emitAsync('appointment.confirmed', {
       appointmentId: updated.id,
@@ -374,14 +381,29 @@ export class AppointmentsService {
     return updated;
   }
 
-  async complete(user: AuthenticatedUser, appointmentId: string) {
-    const appointment = await this.getById(user, appointmentId);
-    await this.businessesService.assertCanManageBusiness(
-      user,
-      appointment.businessId,
-    );
+  async markOnTheWay(user: AuthenticatedUser, appointmentId: string) {
+    return this.markStage(user, appointmentId, {
+      unless: { onTheWayAt: null, arrivedAt: null },
+      patch: { onTheWayAt: new Date() },
+      eventType: AppointmentEventType.ON_THE_WAY,
+      domainEvent: 'appointment.on-the-way',
+    });
+  }
 
-    return this.updateStatus(
+  async markArrived(user: AuthenticatedUser, appointmentId: string) {
+    return this.markStage(user, appointmentId, {
+      unless: { arrivedAt: null },
+      patch: { arrivedAt: new Date() },
+      eventType: AppointmentEventType.ARRIVED,
+      domainEvent: 'appointment.arrived',
+    });
+  }
+
+  async complete(user: AuthenticatedUser, appointmentId: string) {
+    const appointment = await this.getManaged(user, appointmentId);
+    this.assertServiceDay(appointment);
+
+    const updated = await this.updateStatus(
       appointmentId,
       AppointmentStatus.COMPLETED,
       AppointmentEventType.COMPLETED,
@@ -389,15 +411,68 @@ export class AppointmentsService {
       {
         completedAt: new Date(),
       },
+      {},
+      [AppointmentStatus.CONFIRMED],
     );
+    // O aviso de conclusão já leva o pedido de avaliação.
+    await this.eventEmitter.emitAsync('appointment.completed', {
+      appointmentId,
+    });
+    return updated;
+  }
+
+  /** Um lembrete só: insistir irrita o cliente. */
+  async requestReview(user: AuthenticatedUser, appointmentId: string) {
+    const appointment = await this.getManaged(user, appointmentId);
+
+    if (appointment.status !== AppointmentStatus.COMPLETED) {
+      throw new BadRequestException({
+        code: 'REVIEW_NOT_ALLOWED',
+        message: 'Only completed appointments can be reviewed.',
+      });
+    }
+    if (appointment.review) {
+      throw new ConflictException({
+        code: 'REVIEW_EXISTS',
+        message: 'This appointment was already reviewed.',
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.appointment.updateMany({
+        where: { id: appointmentId, reviewRequestedAt: null },
+        data: { reviewRequestedAt: new Date() },
+      });
+      if (!count) {
+        throw new ConflictException({
+          code: 'REVIEW_ALREADY_REQUESTED',
+          message: 'The client was already reminded.',
+        });
+      }
+      await tx.appointmentEvent.create({
+        data: {
+          appointmentId,
+          type: AppointmentEventType.REVIEW_REQUESTED,
+          actorUserId: user.sub,
+          payload: {},
+        },
+      });
+    });
+
+    await this.eventEmitter.emitAsync('appointment.review-requested', {
+      appointmentId,
+    });
+    return this.getById(user, appointmentId);
   }
 
   async noShow(user: AuthenticatedUser, appointmentId: string) {
-    const appointment = await this.getById(user, appointmentId);
-    await this.businessesService.assertCanManageBusiness(
-      user,
-      appointment.businessId,
-    );
+    const appointment = await this.getManaged(user, appointmentId);
+    if (appointment.startAt.getTime() > Date.now()) {
+      throw new BadRequestException({
+        code: 'APPOINTMENT_NOT_STARTED',
+        message: 'The appointment time has not arrived yet.',
+      });
+    }
 
     return this.updateStatus(
       appointmentId,
@@ -407,7 +482,81 @@ export class AppointmentsService {
       {
         noShowAt: new Date(),
       },
+      {},
+      [AppointmentStatus.CONFIRMED],
     );
+  }
+
+  private async getManaged(user: AuthenticatedUser, appointmentId: string) {
+    const appointment = await this.getById(user, appointmentId);
+    await this.businessesService.assertCanManageBusiness(
+      user,
+      appointment.businessId,
+    );
+    return appointment;
+  }
+
+  /** As etapas do atendimento só valem a partir do dia marcado. */
+  private assertServiceDay(appointment: {
+    startAt: Date;
+    business: { timezone: string };
+  }) {
+    const zone = appointment.business.timezone;
+    const day = DateTime.fromJSDate(appointment.startAt).setZone(zone);
+    if (day.startOf('day') > DateTime.now().setZone(zone)) {
+      throw new BadRequestException({
+        code: 'SERVICE_DAY_NOT_REACHED',
+        message: 'This is only available on the day of the appointment.',
+      });
+    }
+  }
+
+  private async markStage(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    stage: {
+      unless: Prisma.AppointmentWhereInput;
+      patch: Prisma.AppointmentUpdateManyMutationInput;
+      eventType: AppointmentEventType;
+      domainEvent: string;
+    },
+  ) {
+    const appointment = await this.getManaged(user, appointmentId);
+    if (appointment.status !== AppointmentStatus.CONFIRMED) {
+      throw new BadRequestException({
+        code: 'APPOINTMENT_NOT_CONFIRMED',
+        message: 'Confirm the appointment first.',
+      });
+    }
+    this.assertServiceDay(appointment);
+
+    // Tocar duas vezes não repete o aviso ao cliente.
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.appointment.updateMany({
+        where: {
+          id: appointmentId,
+          status: AppointmentStatus.CONFIRMED,
+          ...stage.unless,
+        },
+        data: stage.patch,
+      });
+      if (count) {
+        await tx.appointmentEvent.create({
+          data: {
+            appointmentId,
+            type: stage.eventType,
+            actorUserId: user.sub,
+            payload: {},
+          },
+        });
+      }
+      return count > 0;
+    });
+
+    if (changed) {
+      await this.eventEmitter.emitAsync(stage.domainEvent, { appointmentId });
+    }
+    return this.getById(user, appointmentId);
   }
 
   async listBusinessAppointments(
@@ -448,19 +597,20 @@ export class AppointmentsService {
     actorUserId: string,
     appointmentPatch: Prisma.AppointmentUpdateInput,
     payload: Record<string, unknown> = {},
+    from: AppointmentStatus[] = [
+      AppointmentStatus.PENDING,
+      AppointmentStatus.CONFIRMED,
+    ],
   ) {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.appointment.findUniqueOrThrow({
         where: { id: appointmentId },
       });
 
-      if (
-        current.status === AppointmentStatus.CANCELLED &&
-        status !== AppointmentStatus.CANCELLED
-      ) {
+      if (!from.includes(current.status)) {
         throw new BadRequestException({
           code: 'APPOINTMENT_FINALIZED',
-          message: 'Cancelled appointments cannot transition to a new status.',
+          message: 'This appointment can no longer change to that status.',
         });
       }
 

@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailsService } from '../emails/emails.service';
-import { AppointmentEmailTemplate } from '../emails/templates/appointment-email.templates';
+import {
+  appointmentCopy,
+  AppointmentEmailTemplate,
+} from '../emails/templates/appointment-email.templates';
 import { NotificationsService } from './notifications.service';
 
 interface AppointmentDomainEvent {
@@ -57,10 +60,37 @@ export class AppointmentEventsListener {
     );
   }
 
+  @OnEvent('appointment.on-the-way')
+  async onAppointmentOnTheWay(event: AppointmentDomainEvent) {
+    await this.notify(event.appointmentId, 'appointment-on-the-way-client');
+  }
+
+  /** Quem chegou está na porta: o aviso no app basta, sem e-mail. */
+  @OnEvent('appointment.arrived')
+  async onAppointmentArrived(event: AppointmentDomainEvent) {
+    await this.notify(
+      event.appointmentId,
+      'appointment-arrived-client',
+      undefined,
+      false,
+    );
+  }
+
+  @OnEvent('appointment.completed')
+  async onAppointmentCompleted(event: AppointmentDomainEvent) {
+    await this.notify(event.appointmentId, 'appointment-completed-client');
+  }
+
+  @OnEvent('appointment.review-requested')
+  async onReviewRequested(event: AppointmentDomainEvent) {
+    await this.notify(event.appointmentId, 'appointment-review-request-client');
+  }
+
   private async notify(
     appointmentId: string,
     clientTemplate: AppointmentEmailTemplate,
     businessTemplate?: AppointmentEmailTemplate,
+    emailClient = true,
   ) {
     const appointment = await this.loadAppointment(appointmentId);
     const context = {
@@ -77,15 +107,26 @@ export class AppointmentEventsListener {
       await this.notificationsService.createEmailNotification(
         appointment.clientId,
         clientTemplate,
-        { appointmentId },
+        this.noticePayload(clientTemplate, context),
       );
-    await this.emailsService.queueAppointmentEmail({
-      ...context,
-      userId: appointment.clientId,
-      toEmail: appointment.client.email,
-      template: clientTemplate,
-    });
+    if (emailClient) {
+      await this.emailsService.queueAppointmentEmail({
+        ...context,
+        userId: appointment.clientId,
+        toEmail: appointment.client.email,
+        template: clientTemplate,
+      });
+    }
     await this.notificationsService.markNotificationSent(notification.id);
+
+    if (businessTemplate) {
+      const own = await this.notificationsService.createEmailNotification(
+        appointment.business.owner.id,
+        businessTemplate,
+        this.noticePayload(businessTemplate, context),
+      );
+      await this.notificationsService.markNotificationSent(own.id);
+    }
 
     // Sem e-mail próprio do negócio, o aviso vai para o dono da conta.
     const businessEmail =
@@ -99,6 +140,24 @@ export class AppointmentEventsListener {
     }
 
     return appointment;
+  }
+
+  /** O texto fica gravado para a tela de avisos não depender do modelo de e-mail. */
+  private noticePayload(
+    template: AppointmentEmailTemplate,
+    context: {
+      appointmentId: string;
+      businessName: string;
+      serviceName: string;
+      clientName: string;
+    },
+  ) {
+    const copy = appointmentCopy(template, context);
+    return {
+      appointmentId: context.appointmentId,
+      title: copy.title,
+      body: `${context.serviceName}: ${copy.message}`,
+    };
   }
 
   private loadAppointment(appointmentId: string) {
@@ -115,7 +174,7 @@ export class AppointmentEventsListener {
             name: true,
             email: true,
             timezone: true,
-            owner: { select: { email: true } },
+            owner: { select: { id: true, email: true } },
           },
         },
         service: {

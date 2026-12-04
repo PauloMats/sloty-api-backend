@@ -82,6 +82,30 @@ export class AppointmentsController {
     return this.appointmentsService.complete(user, appointmentId);
   }
 
+  @Patch('appointments/:appointmentId/on-the-way')
+  onTheWay(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+  ) {
+    return this.appointmentsService.markOnTheWay(user, appointmentId);
+  }
+
+  @Patch('appointments/:appointmentId/arrived')
+  arrived(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+  ) {
+    return this.appointmentsService.markArrived(user, appointmentId);
+  }
+
+  @Post('appointments/:appointmentId/review-request')
+  requestReview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+  ) {
+    return this.appointmentsService.requestReview(user, appointmentId);
+  }
+
   @Patch('appointments/:appointmentId/no-show')
   noShow(
     @CurrentUser() user: AuthenticatedUser,
