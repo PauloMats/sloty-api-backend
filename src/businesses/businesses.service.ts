@@ -132,6 +132,14 @@ export class BusinessesService {
   async list(query: ListBusinessesQueryDto = {}) {
     const where: Prisma.BusinessWhereInput = {
       status: BusinessStatus.ACTIVE,
+      // O cadastro da conta cria um negócio vazio; só aparece depois do perfil.
+      AND: {
+        OR: [
+          { category: { not: null } },
+          { categoryId: { not: null } },
+          { services: { some: { isActive: true } } },
+        ],
+      },
       ...(query.city
         ? {
             city: {
