@@ -22,6 +22,7 @@ Use `.env.production.example` como referencia. No Railway:
 - `REDIS_URL`: referencia privada do Redis Railway.
 - `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET`: valores aleatorios diferentes, com 32+ caracteres.
 - `SWAGGER_ENABLED=false`
+- `UPLOADS_DIR`: pasta das fotos enviadas. Monte um volume persistente nesse caminho; sem ele, as imagens somem a cada deploy.
 
 Gere segredos com um gerenciador de senhas ou `openssl rand -base64 48`.
 

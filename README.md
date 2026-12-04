@@ -27,7 +27,7 @@ API REST production-ready para o SLOTY, construída com NestJS, Fastify, Prisma,
 - `src/notifications`: eventos internos e criação de notifications
 - `src/billing`: checkout SaaS e sincronização de assinatura
 - `src/webhooks`: validação e ingestão de webhooks Stripe/Resend
-- `src/uploads`: endpoint isolado para presign de object storage
+- `src/media`: foto de perfil e portfólio; imagens gravadas em disco (`UPLOADS_DIR`)
 - `src/queue`: Redis, BullMQ e processors
 - `src/common`: guards, decorators, filters e utilitários compartilhados
 - `prisma`: schema, migration inicial e seed
@@ -214,5 +214,5 @@ curl -X POST http://localhost:3000/v1/billing/checkout/subscription \
 - Regras de disponibilidade usam o timezone da empresa.
 - `PENDING` e `CONFIRMED` bloqueiam slots; `CANCELLED` e `NO_SHOW` nao bloqueiam.
 - A criacao de appointment usa transacao Prisma + advisory lock do PostgreSQL.
-- O endpoint de upload retorna presign placeholder pronto para trocar por S3/R2.
+- Imagens enviadas são refeitas no servidor (sem metadados) e gravadas em `UPLOADS_DIR`. Em produção, use um volume persistente ou troque o `StorageService` por armazenamento de objetos.
 - Quando `STRIPE_SECRET_KEY` ou `RESEND_API_KEY` nao estao configurados, os fluxos externos entram em modo seguro para desenvolvimento/teste.

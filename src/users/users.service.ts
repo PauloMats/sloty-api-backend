@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { BusinessStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { mediaPath } from '../media/media-path';
+import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateUserAddressDto,
@@ -11,12 +14,16 @@ import {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
 
-  getMe(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+  async getMe(userId: string) {
+    const { avatarKey, ...user } = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
+        avatarKey: true,
         id: true,
         name: true,
         email: true,
@@ -27,6 +34,7 @@ export class UsersService {
         updatedAt: true,
       },
     });
+    return { ...user, avatarUrl: mediaPath(avatarKey) };
   }
 
   updateMe(userId: string, dto: UpdateMeDto) {
@@ -57,6 +65,7 @@ export class UsersService {
       messages,
       notifications,
       emailLogs,
+      portfolioPhotos,
     ] = await this.prisma.$transaction([
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
@@ -123,7 +132,11 @@ export class UsersService {
           createdAt: true,
         },
       }),
+      this.prisma.portfolioPhoto.findMany({
+        where: { business: { ownerId: userId } },
+      }),
     ]);
+    const { avatarUrl } = await this.getMe(userId);
 
     return {
       exportedAt: new Date().toISOString(),
@@ -136,6 +149,11 @@ export class UsersService {
       messages,
       notifications,
       emailLogs,
+      avatarUrl,
+      portfolioPhotos: portfolioPhotos.map(({ key, ...photo }) => ({
+        ...photo,
+        url: mediaPath(key),
+      })),
     };
   }
 
@@ -144,10 +162,27 @@ export class UsersService {
     const anonymousId = randomUUID();
     const anonymousEmail = `deleted-${anonymousId}@privacy.sloty.invalid`;
 
+    const { avatarKey } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatarKey: true },
+    });
+    const photos = await this.prisma.portfolioPhoto.findMany({
+      where: { business: { ownerId: userId } },
+      select: { id: true, key: true },
+    });
+
     await this.prisma.$transaction(async (tx) => {
+      await tx.portfolioPhoto.deleteMany({
+        where: { id: { in: photos.map((photo) => photo.id) } },
+      });
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
+      });
+      // Sem dono, o negócio sai da busca e do perfil público.
+      await tx.business.updateMany({
+        where: { ownerId: userId },
+        data: { status: BusinessStatus.INACTIVE },
       });
       await tx.userAddress.deleteMany({ where: { userId } });
       await tx.notification.deleteMany({ where: { userId } });
@@ -162,10 +197,13 @@ export class UsersService {
           name: 'Usuario removido',
           email: anonymousEmail,
           phone: null,
+          avatarKey: null,
           isActive: false,
         },
       });
     });
+
+    await this.storage.remove(avatarKey, ...photos.map((photo) => photo.key));
 
     return {
       success: true,

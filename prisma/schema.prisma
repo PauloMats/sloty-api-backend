@@ -116,6 +116,7 @@ enum WebhookProvider {
 }
 
 model User {
+  avatarKey              String?
   id                     String                      @id @default(cuid())
   name                   String
   email                  String                      @unique
@@ -252,11 +253,23 @@ model Business {
   reviews             Review[]
   favorites           Favorite[]
   targetedRequests    ServiceRequest[]
+  portfolioPhotos     PortfolioPhoto[]
 
   @@index([ownerId])
   @@index([categoryId])
   @@index([city])
   @@index([latitude, longitude])
+}
+
+model PortfolioPhoto {
+  id         String   @id @default(cuid())
+  businessId String
+  key        String
+  caption    String?
+  createdAt  DateTime @default(now())
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
 }
 
 model ServiceRequest {

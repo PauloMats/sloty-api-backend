@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { BusinessStatus, Prisma, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
+import { mediaPath } from '../media/media-path';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateBusinessDto,
@@ -54,6 +55,8 @@ const PUBLIC_BUSINESS_SELECT = {
   timezone: true,
   status: true,
   categoryRef: true,
+  // Só a foto do dono sai daqui; veja withRatings.
+  owner: { select: { avatarKey: true } },
   services: {
     where: { isActive: true },
     orderBy: { createdAt: 'asc' as const },
@@ -102,7 +105,9 @@ export class BusinessesService {
   }
 
   /** Acrescenta nota média e quantidade de avaliações. */
-  private async withRatings<T extends { id: string }>(businesses: T[]) {
+  private async withRatings<
+    T extends { id: string; owner: { avatarKey: string | null } },
+  >(businesses: T[]) {
     if (businesses.length === 0) {
       return [];
     }
@@ -113,10 +118,11 @@ export class BusinessesService {
       _count: { _all: true },
     });
 
-    return businesses.map((business) => {
+    return businesses.map(({ owner, ...business }) => {
       const group = groups.find((item) => item.businessId === business.id);
       return {
         ...business,
+        photoUrl: mediaPath(owner.avatarKey),
         ratingAverage: group?._avg.rating ?? 0,
         ratingCount: group?._count._all ?? 0,
       };
@@ -210,7 +216,12 @@ export class BusinessesService {
         ...PUBLIC_BUSINESS_SELECT,
         weeklyAvailability: {
           where: { isActive: true },
-          select: { dayOfWeek: true, startTime: true, endTime: true, isActive: true },
+          select: {
+            dayOfWeek: true,
+            startTime: true,
+            endTime: true,
+            isActive: true,
+          },
         },
       },
     });

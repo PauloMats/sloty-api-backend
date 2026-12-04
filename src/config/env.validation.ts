@@ -98,6 +98,10 @@ class EnvironmentVariables {
   @IsOptional()
   GOOGLE_CLIENT_SECRET?: string;
 
+  @IsString()
+  @IsOptional()
+  UPLOADS_DIR?: string;
+
   @IsBooleanString()
   SWAGGER_ENABLED!: string;
 }

@@ -166,18 +166,14 @@ async function run() {
     'Unsigned Stripe webhook was accepted.',
   );
 
-  const invalidUpload = await request('/uploads/presign', {
-    method: 'POST',
+  const invalidUpload = await request('/users/me/avatar', {
+    method: 'PUT',
     token: clientToken,
     body: {
-      fileName: '../secret.txt',
-      contentType: 'text/plain',
+      data: Buffer.from('not an image').toString('base64'),
     },
   });
-  assert(
-    invalidUpload.response.status === 400,
-    'Unsafe upload metadata was accepted.',
-  );
+  assert(invalidUpload.response.status === 400, 'Non-image upload was accepted.');
 
   const smokeEmail = `smoke-${Date.now()}@sloty.local`;
   const registration = await request('/auth/register/client', {

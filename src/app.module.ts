@@ -25,7 +25,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { BillingModule } from './billing/billing.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
-import { UploadsModule } from './uploads/uploads.module';
+import { MediaModule } from './media/media.module';
 
 @Module({
   imports: [
@@ -59,7 +59,7 @@ import { UploadsModule } from './uploads/uploads.module';
     FavoritesModule,
     BillingModule,
     WebhooksModule,
-    UploadsModule,
+    MediaModule,
     HealthModule,
   ],
   providers: [
