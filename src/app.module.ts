@@ -26,6 +26,8 @@ import { FavoritesModule } from './favorites/favorites.module';
 import { BillingModule } from './billing/billing.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { MediaModule } from './media/media.module';
+import { PlansModule } from './plans/plans.module';
+import { PlansApiModule } from './plans/plans-api.module';
 
 @Module({
   imports: [
@@ -42,6 +44,8 @@ import { MediaModule } from './media/media.module';
       },
     ]),
     PrismaModule,
+    PlansModule,
+    PlansApiModule,
     QueueModule,
     AuthModule,
     UsersModule,

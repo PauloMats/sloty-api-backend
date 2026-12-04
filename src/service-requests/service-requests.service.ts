@@ -10,6 +10,7 @@ import {
   ServiceRequestStatus,
 } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
+import { PlansService } from '../plans/plans.service';
 import { RecordPaymentDto } from '../common/dto/payment.dto';
 import {
   hidePayment,
@@ -127,6 +128,7 @@ export class ServiceRequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly businessesService: BusinessesService,
+    private readonly plans: PlansService,
   ) {}
 
   async create(user: AuthenticatedUser, dto: CreateServiceRequestDto) {
@@ -421,6 +423,16 @@ export class ServiceRequestsService {
         estimatedDurationMinutes: dto.estimatedDurationMinutes,
         status: ServiceProposalStatus.SENT,
       };
+      const sent = await tx.serviceRequestProposal.findUnique({
+        where: {
+          requestId_businessId: { requestId, businessId: dto.businessId },
+        },
+        select: { id: true },
+      });
+      if (!sent) {
+        await this.plans.assertCanPropose(tx, dto.businessId);
+      }
+
       const proposal = await tx.serviceRequestProposal.upsert({
         where: {
           requestId_businessId: { requestId, businessId: dto.businessId },

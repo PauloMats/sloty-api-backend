@@ -5,14 +5,13 @@ import {
 } from '@nestjs/common';
 import { BusinessStatus } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
+import { PlansService } from '../plans/plans.service';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeImage } from './image.util';
 import { CreatePortfolioPhotoDto, UploadImageDto } from './media.dto';
 import { mediaPath } from './media-path';
 import { StorageService } from './storage.service';
-
-export const PORTFOLIO_LIMIT = 12;
 
 const PHOTO_SELECT = {
   id: true,
@@ -31,6 +30,7 @@ export class MediaService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly businesses: BusinessesService,
+    private readonly plans: PlansService,
   ) {}
 
   async setAvatar(userId: string, dto: UploadImageDto) {
@@ -71,10 +71,11 @@ export class MediaService {
     const count = await this.prisma.portfolioPhoto.count({
       where: { businessId },
     });
-    if (count >= PORTFOLIO_LIMIT) {
+    const limit = await this.plans.photoLimit(businessId);
+    if (count >= limit) {
       throw new BadRequestException({
         code: 'PORTFOLIO_FULL',
-        message: `The portfolio holds up to ${PORTFOLIO_LIMIT} photos.`,
+        message: `The portfolio holds up to ${limit} photos.`,
       });
     }
 

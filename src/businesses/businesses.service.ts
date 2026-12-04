@@ -6,6 +6,8 @@ import {
 import { BusinessStatus, Prisma, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { mediaPath } from '../media/media-path';
+import { PlansService } from '../plans/plans.service';
+import { PRO_SELECT, ProSource } from '../plans/plans.rules';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateBusinessDto,
@@ -57,15 +59,29 @@ const PUBLIC_BUSINESS_SELECT = {
   categoryRef: true,
   // Só a foto do dono sai daqui; veja withRatings.
   owner: { select: { avatarKey: true } },
+  // Só viram `featured` e `acceptingBookings`; veja withRatings.
+  ...PRO_SELECT,
   services: {
     where: { isActive: true },
     orderBy: { createdAt: 'asc' as const },
   },
 } satisfies Prisma.BusinessSelect;
 
+/** Dados do dono e da assinatura não saem na vitrine. */
+function withoutPrivate<T extends object>(business: T) {
+  const copy = { ...business } as Record<string, unknown>;
+  delete copy.owner;
+  delete copy.proUntil;
+  delete copy.billingSubscription;
+  return copy as Omit<T, 'owner' | 'proUntil' | 'billingSubscription'>;
+}
+
 @Injectable()
 export class BusinessesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly plans: PlansService,
+  ) {}
 
   create(user: AuthenticatedUser, dto: CreateBusinessDto) {
     if (user.role !== UserRole.OWNER && user.role !== UserRole.ADMIN) {
@@ -104,9 +120,9 @@ export class BusinessesService {
     });
   }
 
-  /** Acrescenta nota média e quantidade de avaliações. */
+  /** Acrescenta nota, quantidade de avaliações e o que o plano muda na vitrine. */
   private async withRatings<
-    T extends { id: string; owner: { avatarKey: string | null } },
+    T extends { id: string; owner: { avatarKey: string | null } } & ProSource,
   >(businesses: T[]) {
     if (businesses.length === 0) {
       return [];
@@ -118,11 +134,14 @@ export class BusinessesService {
       _count: { _all: true },
     });
 
-    return businesses.map(({ owner, ...business }) => {
-      const group = groups.find((item) => item.businessId === business.id);
+    const flags = await this.plans.publicFlags(businesses);
+
+    return businesses.map((item) => {
+      const group = groups.find((entry) => entry.businessId === item.id);
       return {
-        ...business,
-        photoUrl: mediaPath(owner.avatarKey),
+        ...withoutPrivate(item),
+        ...flags.get(item.id)!,
+        photoUrl: mediaPath(item.owner.avatarKey),
         ratingAverage: group?._avg.rating ?? 0,
         ratingCount: group?._count._all ?? 0,
       };
@@ -177,7 +196,10 @@ export class BusinessesService {
     const businesses = await this.withRatings(found);
 
     if (query.lat === undefined || query.lng === undefined) {
-      return businesses;
+      // Pro aparece primeiro; com localização, a distância é que manda.
+      return businesses.sort(
+        (left, right) => Number(right.featured) - Number(left.featured),
+      );
     }
 
     const radiusKm = query.radiusKm ?? 25;

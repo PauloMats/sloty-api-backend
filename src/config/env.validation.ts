@@ -38,6 +38,10 @@ class EnvironmentVariables {
   @IsOptional()
   CORS_ORIGINS?: string;
 
+  @IsBooleanString()
+  @IsOptional()
+  PLAN_LIMITS_ENABLED?: string;
+
   @IsString()
   @IsNotEmpty()
   JWT_ACCESS_SECRET!: string;

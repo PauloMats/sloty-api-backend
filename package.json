@@ -22,6 +22,7 @@
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
+    "plan:grant": "node --env-file=.env scripts/grant-pro.mjs",
     "prisma:seed": "tsx prisma/seed.ts",
     "test": "npm run test:unit && npm run test:e2e",
     "test:watch": "jest --watch",

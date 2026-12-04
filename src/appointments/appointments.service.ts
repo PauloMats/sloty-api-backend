@@ -15,6 +15,7 @@ import {
 import { DateTime } from 'luxon';
 import { AvailabilityService } from '../availability/availability.service';
 import { BusinessesService } from '../businesses/businesses.service';
+import { PlansService } from '../plans/plans.service';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { RecordPaymentDto } from '../common/dto/payment.dto';
 import {
@@ -76,6 +77,7 @@ export class AppointmentsService {
     private readonly availabilityService: AvailabilityService,
     private readonly businessesService: BusinessesService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly plans: PlansService,
   ) {}
 
   async create(
@@ -149,6 +151,8 @@ export class AppointmentsService {
           dto.serviceId,
           new Date(dto.startAt),
         );
+
+      await this.plans.assertCanBook(tx, dto.businessId);
 
       const clientId = await this.resolveClientId(tx, user, dto.clientId);
 
