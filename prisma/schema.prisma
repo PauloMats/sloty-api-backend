@@ -145,8 +145,15 @@ model User {
   reviews                Review[]
   favorites              Favorite[]
   referralCode           String?                     @unique
+  /// Versão dos Termos de Uso e da Política que a pessoa aceitou ao criar a conta.
+  termsVersion           String?
+  termsAcceptedAt        DateTime?
   referralsMade          Referral[]                  @relation("Referrer")
   referredBy             Referral?                   @relation("Referred")
+  reportsMade            Report[]                    @relation("ReportReporter")
+  reportsReceived        Report[]                    @relation("ReportTarget")
+  blocksMade             UserBlock[]                 @relation("BlockBlocker")
+  blocksReceived         UserBlock[]                 @relation("BlockBlocked")
 }
 
 model UserNotificationPreference {
@@ -692,4 +699,66 @@ model Referral {
   referred       User      @relation("Referred", fields: [referredId], references: [id], onDelete: Cascade)
 
   @@index([referrerId])
+}
+
+enum ReportTargetType {
+  BUSINESS
+  USER
+  MESSAGE
+  REVIEW
+  PHOTO
+}
+
+enum ReportReason {
+  SCAM
+  FAKE_PROFILE
+  INAPPROPRIATE
+  HARASSMENT
+  SAFETY
+  SPAM
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+/// Denúncia de perfil, pessoa, mensagem, avaliação ou foto. `snapshot` guarda o conteúdo da hora,
+/// para a análise não depender do que foi apagado depois.
+model Report {
+  id           String           @id @default(cuid())
+  reporterId   String
+  targetType   ReportTargetType
+  targetId     String
+  targetUserId String?
+  businessId   String?
+  reason       ReportReason
+  details      String?
+  snapshot     Json?
+  status       ReportStatus     @default(OPEN)
+  action       String?
+  resolution   String?
+  resolvedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  reporter     User             @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetUser   User?            @relation("ReportTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reporterId, targetType, targetId])
+  @@index([targetUserId])
+}
+
+/// Quem bloqueia não recebe pedido, reserva nem mensagem de quem foi bloqueado, e o contrário.
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+  blocker   User     @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }

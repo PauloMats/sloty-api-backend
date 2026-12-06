@@ -46,6 +46,7 @@ export class AuthService {
         phone: dto.phone,
         passwordHash,
         role: UserRole.CLIENT,
+        ...this.termsAcceptance(dto.termsVersion),
       },
     });
 
@@ -76,6 +77,7 @@ export class AuthService {
           phone: dto.phone,
           passwordHash,
           role: UserRole.OWNER,
+          ...this.termsAcceptance(dto.termsVersion),
         },
       });
 
@@ -331,6 +333,12 @@ export class AuthService {
       accessToken,
       refreshToken,
     };
+  }
+
+  private termsAcceptance(version?: string) {
+    return version
+      ? { termsVersion: version, termsAcceptedAt: new Date() }
+      : {};
   }
 
   private sanitizeUser<T extends Prisma.UserGetPayload<Record<string, never>>>(

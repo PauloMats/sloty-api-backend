@@ -11,6 +11,7 @@ import {
   ServiceRequestStatus,
 } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
+import { BlocksService } from '../safety/blocks.service';
 import { PlansService } from '../plans/plans.service';
 import { RecordPaymentDto } from '../common/dto/payment.dto';
 import {
@@ -131,6 +132,7 @@ export class ServiceRequestsService {
     private readonly businessesService: BusinessesService,
     private readonly plans: PlansService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly blocks: BlocksService,
   ) {}
 
   async create(user: AuthenticatedUser, dto: CreateServiceRequestDto) {
@@ -149,6 +151,13 @@ export class ServiceRequestsService {
           message: 'Address does not belong to the current user.',
         });
       }
+    }
+
+    if (dto.targetBusinessId) {
+      await this.blocks.assertNoBlockWithBusiness(
+        user.sub,
+        dto.targetBusinessId,
+      );
     }
 
     return this.prisma.serviceRequest.create({
@@ -405,6 +414,8 @@ export class ServiceRequestsService {
         message: 'Business not found.',
       });
     }
+
+    await this.blocks.assertNoBlock(request.clientId, business.ownerId);
 
     if (request.targetBusinessId && request.targetBusinessId !== business.id) {
       throw new ForbiddenException({

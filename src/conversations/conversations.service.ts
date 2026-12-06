@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { BlocksService } from '../safety/blocks.service';
 import { BusinessesService } from '../businesses/businesses.service';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -55,6 +56,7 @@ export class ConversationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly businessesService: BusinessesService,
+    private readonly blocks: BlocksService,
   ) {}
 
   async listMine(user: AuthenticatedUser) {
@@ -74,6 +76,10 @@ export class ConversationsService {
 
   async start(user: AuthenticatedUser, dto: StartConversationDto) {
     const context = await this.resolveContextClientId(user, dto);
+    await this.blocks.assertNoBlockWithBusiness(
+      context.clientId,
+      dto.businessId,
+    );
 
     const existing = await this.prisma.conversation.findFirst({
       where: {
@@ -115,6 +121,10 @@ export class ConversationsService {
     dto: SendMessageDto,
   ) {
     const conversation = await this.getById(user, conversationId);
+    await this.blocks.assertNoBlockWithBusiness(
+      conversation.clientId,
+      conversation.businessId,
+    );
     const body = dto.body.trim();
 
     if (!body) {

@@ -43,6 +43,13 @@ export class RegisterClientDto {
   @IsOptional()
   @IsString()
   phone?: string;
+
+  /** Versão dos Termos e da Política que a pessoa aceitou na tela de cadastro. */
+  @ApiPropertyOptional({ example: '2026-12-06' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  termsVersion?: string;
 }
 
 export class ForgotPasswordDto {

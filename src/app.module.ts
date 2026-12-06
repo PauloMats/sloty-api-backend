@@ -28,6 +28,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
 import { MediaModule } from './media/media.module';
 import { PlansModule } from './plans/plans.module';
 import { PlansApiModule } from './plans/plans-api.module';
+import { SafetyModule } from './safety/safety.module';
 import { ReferralsModule } from './referrals/referrals.module';
 
 @Module({
@@ -48,6 +49,7 @@ import { ReferralsModule } from './referrals/referrals.module';
     PlansModule,
     PlansApiModule,
     ReferralsModule,
+    SafetyModule,
     QueueModule,
     AuthModule,
     UsersModule,

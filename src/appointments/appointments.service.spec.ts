@@ -34,6 +34,7 @@ describe('AppointmentsService', () => {
       businessesService as never,
       eventEmitter,
       { assertCanBook: jest.fn() } as never,
+      { assertNoBlockWithBusiness: jest.fn() } as never,
     );
 
     return {

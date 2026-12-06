@@ -15,6 +15,7 @@ import {
 import { DateTime } from 'luxon';
 import { AvailabilityService } from '../availability/availability.service';
 import { BusinessesService } from '../businesses/businesses.service';
+import { BlocksService } from '../safety/blocks.service';
 import { PlansService } from '../plans/plans.service';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type';
 import { RecordPaymentDto } from '../common/dto/payment.dto';
@@ -78,6 +79,7 @@ export class AppointmentsService {
     private readonly businessesService: BusinessesService,
     private readonly eventEmitter: EventEmitter2,
     private readonly plans: PlansService,
+    private readonly blocks: BlocksService,
   ) {}
 
   async create(
@@ -155,6 +157,7 @@ export class AppointmentsService {
       await this.plans.assertCanBook(tx, dto.businessId);
 
       const clientId = await this.resolveClientId(tx, user, dto.clientId);
+      await this.blocks.assertNoBlockWithBusiness(clientId, dto.businessId, tx);
 
       const appointmentRecord = await tx.appointment.create({
         data: {
