@@ -51,7 +51,11 @@ describe('ReportsService', () => {
         description: null,
       }),
     },
-    report: { findFirst: jest.fn(), create: jest.fn() },
+    report: {
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
+    },
   };
   const service = new ReportsService(prisma as never, {} as never);
   const dto = {
@@ -90,5 +94,14 @@ describe('ReportsService', () => {
       businessId: 'b1',
       snapshot: { name: 'João Barber', description: null },
     });
+  });
+
+  it('limits how many reports one account sends per hour', async () => {
+    prisma.report.findFirst.mockResolvedValue(null);
+    prisma.report.count.mockResolvedValueOnce(10);
+    await expect(service.create('client', dto)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(prisma.report.create).not.toHaveBeenCalled();
   });
 });

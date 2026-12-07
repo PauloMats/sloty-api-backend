@@ -16,8 +16,8 @@ export class SafetyController {
     private readonly blocks: BlocksService,
   ) {}
 
-  /** Limite por hora: denúncia em massa também é abuso. */
-  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  /** Folga por IP, porque no 4G muita gente divide o mesmo; o limite por conta fica no serviço. */
+  @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
   @Post('reports')
   report(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateReportDto) {
     return this.reports.create(user.sub, dto);

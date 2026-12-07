@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,6 +14,9 @@ import {
 import { StorageService } from '../media/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReportDto, ReportAction, ResolveReportDto } from './safety.dto';
+
+/** Denúncias novas por conta em uma hora: denúncia em massa também é abuso. */
+export const REPORTS_PER_HOUR = 10;
 
 type Target = {
   targetUserId: string | null;
@@ -47,6 +52,22 @@ export class ReportsService {
     });
     if (open) {
       return open;
+    }
+
+    const recent = await this.prisma.report.count({
+      where: {
+        reporterId: userId,
+        createdAt: { gte: new Date(Date.now() - 3_600_000) },
+      },
+    });
+    if (recent >= REPORTS_PER_HOUR) {
+      throw new HttpException(
+        {
+          code: 'REPORT_RATE_LIMIT',
+          message: 'Too many reports. Try again later.',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     return this.prisma.report.create({
